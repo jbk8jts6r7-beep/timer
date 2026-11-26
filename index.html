@@ -2,14 +2,26 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Starttimer">
+  <meta name="theme-color" content="#111111">
   <title>Starttimer</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/oswald-700.woff2" as="font" type="font/woff2" crossorigin>
   <style>
+    /* Schrift liegt lokal im Repo -> funktioniert offline (Oswald, SIL Open Font License) */
+    @font-face {
+      font-family: 'Oswald';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url(fonts/oswald-700.woff2) format('woff2');
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body { width: 100%; height: 100%; overflow: hidden; }
 
@@ -18,8 +30,10 @@
       display: flex; flex-direction: column;
       height: 100dvh;
       padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0;
-      font-family: 'Oswald', sans-serif;
+      font-family: 'Oswald', 'Arial Narrow', sans-serif;
       transition: background 0.2s, color 0.2s;
+      -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none;
     }
 
     /* DAY: white bg, black text */
@@ -37,7 +51,7 @@
       --ping-bg:   #fff;
       --ping-text: #888;
       --stripe-default: #ddd;
-      --status-color: #bbb;
+      --status-color: #999;
     }
 
     /* NIGHT: black bg, white text */
@@ -55,7 +69,7 @@
       --ping-bg:   #111;
       --ping-text: #555;
       --stripe-default: #333;
-      --status-color: #555;
+      --status-color: #666;
     }
 
     /* ── PWA BANNER ── */
@@ -79,20 +93,6 @@
     }
     #flash.active { opacity: 1; }
 
-    #recall-overlay {
-      display: none; position: fixed; inset: 0;
-      background: rgba(200,0,0,0.96); z-index: 500;
-      flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-    }
-    #recall-overlay.visible { display: flex; }
-    .recall-title { font-size: 72px; font-weight: 700; color: #fff; letter-spacing: 2px; }
-    .recall-sub   { font-size: 16px; color: rgba(255,255,255,0.75); font-family: sans-serif; }
-    .btn-recall-close {
-      margin-top: 20px; padding: 16px 52px; background: #fff;
-      color: #cc0000; border: none; border-radius: 10px;
-      font-size: 26px; font-weight: 700; cursor: pointer;
-    }
-
     /* ── BLOCKS ── */
     .block {
       flex: 1; display: flex; flex-direction: column;
@@ -113,12 +113,11 @@
       color: var(--muted);
     }
 
-    /* Theme toggle button — top right of timer block */
     #btn-theme {
       position: absolute; top: 8px; right: 16px;
       background: var(--bg2); border: 1.5px solid var(--border);
       border-radius: 8px; padding: 4px 10px;
-      font-family: 'Oswald', sans-serif; font-size: 11px;
+      font-family: inherit; font-size: 11px;
       font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
       color: var(--muted); cursor: pointer;
     }
@@ -137,13 +136,13 @@
       color: var(--text); transition: color 0.2s;
       text-align: center; width: 100%; padding: 0 6px;
       transform: scaleX(0.82);
+      font-variant-numeric: tabular-nums;
     }
     .big-num.ocs    { color: #cc0000; }
     .big-num.close  { color: #c87000; }
     .big-num.green  { color: #007a30; }
     .big-num.urgent { color: #cc0000; }
 
-    /* Night mode: brighter greens/oranges for readability */
     body.night .big-num.close { color: #ffaa00; }
     body.night .big-num.green { color: #00ee77; }
 
@@ -178,15 +177,15 @@
       flex: 1; padding: 8px 6px;
       border-radius: 8px; border: 1.5px solid var(--border);
       background: var(--ping-bg); color: var(--ping-text);
-      font-family: 'Oswald', sans-serif;
+      font-family: inherit;
       font-size: 13px; font-weight: 700; letter-spacing: 0.5px;
       cursor: pointer; transition: all 0.2s;
       display: flex; flex-direction: column; align-items: center; gap: 1px;
       text-transform: uppercase;
     }
     .btn-ping.pinged  { border-color: #007a30; color: #007a30; background: #edfaf3; }
-    /* Night: brighter green for contrast on dark background */
     body.night .btn-ping.pinged { background: #002a14; color: #00ee77; border-color: #00ee77; }
+    .btn-ping.busy { opacity: 0.5; }
     .btn-ping .ping-sub {
       font-size: 8px; opacity: 0.6; font-family: monospace;
       font-weight: 400; text-transform: none; letter-spacing: 0;
@@ -201,27 +200,43 @@
 
     #ctrl-row { display: flex; gap: 6px; padding: 7px 12px; }
     .btn {
-      flex: 1; padding: 13px 4px; border: none; border-radius: 10px;
-      font-family: 'Oswald', sans-serif; font-size: 18px; font-weight: 700;
+      flex: 1; padding: 14px 4px; border: none; border-radius: 10px;
+      font-family: inherit; font-size: 18px; font-weight: 700;
       letter-spacing: 1px; cursor: pointer; text-transform: uppercase;
       transition: opacity 0.12s, transform 0.1s;
+      touch-action: manipulation;
     }
     .btn:active { opacity: 0.7; transform: scale(0.96); }
-    .btn-go       { background: #111; color: #fff; }
-    body.night .btn-go { background: #fff; color: #000; }
-    .btn-recall-t { background: #cc0000; color: #fff; }
-    .btn-adj          { background: var(--btn-reset); color: var(--btn-reset-text); font-size: 15px; }
-    .btn-sync-nearest { background: #0077aa; color: #fff; font-size: 15px; }
-    .btn-reset        { background: var(--btn-reset); color: var(--btn-reset-text); font-size: 15px; }
-    .btn:disabled { opacity: 0.2; cursor: default; }
+    .btn:disabled { opacity: 0.25; cursor: default; transform: none; }
 
-    #status-strip {
-      text-align: center; font-size: 10px; color: var(--status-color);
-      padding: 2px 10px 4px; font-family: sans-serif;
-      letter-spacing: 0.3px; min-height: 16px;
+    /* Hauptknopf: vor dem Start "Start", während der Sequenz "Sync".
+       Doppelt so breit, weil er einhändig beim Steuern getroffen werden muss. */
+    #btn-main { flex: 2.2; font-size: 24px; }
+    #btn-main.mode-start { background: #111; color: #fff; }
+    body.night #btn-main.mode-start { background: #fff; color: #000; }
+    #btn-main.mode-sync  { background: #0077aa; color: #fff; }
+    #btn-main.mode-race  { background: #007a30; color: #fff; }
+
+    .btn-adj { background: var(--btn-reset); color: var(--btn-reset-text); font-size: 15px; }
+
+    /* Reset nur durch Gedrückthalten – füllt sich als Fortschrittsbalken */
+    .btn-reset {
+      background-color: var(--btn-reset); color: var(--btn-reset-text); font-size: 15px;
+      background-image: linear-gradient(#cc0000, #cc0000);
+      background-repeat: no-repeat; background-size: 0% 100%;
+      display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+    }
+    .btn-reset small { font-size: 9px; letter-spacing: 0.5px; opacity: 0.8; }
+    .btn-reset.holding {
+      background-size: 100% 100%; color: #fff;
+      transition: background-size 0.8s linear, color 0.2s;
     }
 
-
+    #status-strip {
+      text-align: center; font-size: 11px; color: var(--status-color);
+      padding: 2px 10px 4px; font-family: sans-serif;
+      letter-spacing: 0.3px; min-height: 18px;
+    }
   </style>
 </head>
 <body class="day">
@@ -230,13 +245,7 @@
 
 <div id="pwa-banner">
   <div><strong>Vollbild aktivieren</strong><br>Teilen → "Zum Home-Bildschirm"</div>
-  <button id="pwa-banner-close" onclick="document.getElementById('pwa-banner').style.display='none'">OK</button>
-</div>
-
-<div id="recall-overlay">
-  <div class="recall-title">GENERAL RECALL</div>
-  <div class="recall-sub">Neustart erforderlich</div>
-  <button class="btn-recall-close" onclick="App.closeRecall()">Neustart</button>
+  <button id="pwa-banner-close" onclick="document.getElementById('pwa-banner').classList.remove('visible')">OK</button>
 </div>
 
 <!-- BLOCK 1: TIMER -->
@@ -272,13 +281,12 @@
   </div>
 
   <div id="ctrl-row">
-    <button class="btn btn-go"    id="btn-main"   onclick="App.handleMain()">Start</button>
-    <button class="btn btn-adj"   id="btn-plus1"  onclick="App.adjustTime(-60)">-1 Min</button>
-    <button class="btn btn-adj"   id="btn-minus1" onclick="App.adjustTime(+60)">+1 Min</button>
-    <button class="btn btn-sync-nearest" id="btn-sync" onclick="App.syncToNearest()">Sync</button>
-    <button class="btn btn-reset" id="btn-reset" onclick="App.resetTimer()">Reset</button>
+    <button class="btn mode-start" id="btn-main" onclick="App.handleMain()">Start</button>
+    <button class="btn btn-adj" id="btn-minus1" onclick="App.adjustTime(-60)">-1 Min</button>
+    <button class="btn btn-adj" id="btn-plus1"  onclick="App.adjustTime(+60)">+1 Min</button>
+    <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
-  <div id="status-strip">Linie setzen, dann Timer starten</div>
+  <div id="status-strip">Linie setzen, dann beim Warnsignal Start druecken</div>
 </div>
 
 <script>
@@ -288,6 +296,7 @@
 // CONFIGURATION
 // ═══════════════════════════════════════════════════════════
 
+// Absteigend nach "at" sortiert (wird in checkSignals vorausgesetzt).
 const SEQUENCE = [
   { at: 300, color: '#c87000', label: 'Warnsignal',          freq: 660, toneDur: 1.2, flashTimes: 1 },
   { at: 240, color: '#0077aa', label: 'Vorbereitungssignal', freq: 550, toneDur: 1.2, flashTimes: 1 },
@@ -296,6 +305,11 @@ const SEQUENCE = [
 ];
 
 const TOTAL_SECONDS   = 300;
+const MAX_SECONDS     = 600;     // -1/+1 Min erlaubt höchstens 10:00
+const AUTO_STOP_AFTER = -3600;   // 1 h nach dem Start aufhören zu zählen
+const TICK_MS         = 100;     // Timer prüft 10x pro Sekunde
+const SYNC_TOLERANCE  = 2;       // s: Timer darf bis zu 2 s "vorgehen" und Sync rundet trotzdem richtig
+const RESET_HOLD_MS   = 800;
 const GPS_STORAGE_KEY = 'starttimer_line_v2';
 const THEME_KEY       = 'starttimer_theme';
 
@@ -313,29 +327,39 @@ SEQUENCE.forEach(ph => {
 
 // ═══════════════════════════════════════════════════════════
 // STATE
+//
+// Der Timer kennt drei Zustände:
+//   idle    – noch nicht gestartet, Zeit mit -1/+1 einstellbar
+//   running – läuft; die Wahrheit ist "zeroAt", der Zeitpunkt des
+//             Startsignals. Restzeit = zeroAt - jetzt. Dadurch kann
+//             nichts "wegdriften", egal wie oft/selten getickt wird.
+//   done    – 1 h nach dem Start automatisch beendet
+//
+// Bewusst KEINE Pause: Eine Startsequenz hält nie an. Korrigiert wird
+// mit Sync oder -1/+1 Min.
 // ═══════════════════════════════════════════════════════════
 
 const timer = {
-  running:        false,
-  startedAt:      null,
-  elapsedAtPause: 0,
-  remaining:      TOTAL_SECONDS,
-  postStart:      false,
-  firedSignals:   new Set(),
+  state:     'idle',
+  zeroAt:    null,           // ms-Zeitstempel des Startsignals (nur running)
+  idleRem:   TOTAL_SECONDS,  // eingestellte Zeit im Zustand idle (s)
+  remaining: TOTAL_SECONDS,  // zuletzt angezeigte ganze Sekunde
+  postStart: false,
+  fired:     new Set(),      // "at"-Werte bereits ausgelöster Signale
+  tickId:    null,
 };
 
 const gps = {
-  ptPin:    null,   // left end of start line (Pin)
-  ptBoat:   null,   // right end of start line (Boat)
-  myPos:    null,   // current live position (raw GPS)
-  accuracy: null,   // current GPS accuracy in metres
+  ptPin:    null,   // linkes Ende der Startlinie (Pin)
+  ptBoat:   null,   // rechtes Ende der Startlinie (Boat)
+  myPos:    null,   // aktuelle Position
+  accuracy: null,   // aktuelle Genauigkeit in Metern
   watchId:  null,
 };
 
 const infra = {
-  rafId:      null,
-  wakeLock:   null,
-  audioCtx:   null,
+  wakeLock: null,
+  audioCtx: null,
 };
 
 let currentTheme = 'day';
@@ -345,25 +369,24 @@ let currentTheme = 'day';
 // ═══════════════════════════════════════════════════════════
 
 const dom = {
-  body:          document.body,
-  time:          document.getElementById('disp-time'),
-  dist:          document.getElementById('disp-dist'),
-  unit:          document.getElementById('disp-unit'),
-  stripe:        document.getElementById('phase-stripe'),
-  flash:         document.getElementById('flash'),
-  status:        document.getElementById('status-strip'),
-  btnMain:       document.getElementById('btn-main'),
-  btnPlus1:      document.getElementById('btn-plus1'),
-  btnMinus1:     document.getElementById('btn-minus1'),
-  btnSync:       document.getElementById('btn-sync'),
-  gpsWarning:    document.getElementById('gps-warning'),
-  recallOverlay: document.getElementById('recall-overlay'),
-  btnPin:        document.getElementById('btn-pin'),
-  btnBoat:       document.getElementById('btn-boat'),
-  coordsPin:     document.getElementById('coords-pin'),
-  coordsBoat:    document.getElementById('coords-boat'),
-  btnTheme:      document.getElementById('btn-theme'),
-  pwaBanner:     document.getElementById('pwa-banner'),
+  body:       document.body,
+  time:       document.getElementById('disp-time'),
+  dist:       document.getElementById('disp-dist'),
+  unit:       document.getElementById('disp-unit'),
+  stripe:     document.getElementById('phase-stripe'),
+  flash:      document.getElementById('flash'),
+  status:     document.getElementById('status-strip'),
+  btnMain:    document.getElementById('btn-main'),
+  btnMinus1:  document.getElementById('btn-minus1'),
+  btnPlus1:   document.getElementById('btn-plus1'),
+  btnReset:   document.getElementById('btn-reset'),
+  gpsWarning: document.getElementById('gps-warning'),
+  btnPin:     document.getElementById('btn-pin'),
+  btnBoat:    document.getElementById('btn-boat'),
+  coordsPin:  document.getElementById('coords-pin'),
+  coordsBoat: document.getElementById('coords-boat'),
+  btnTheme:   document.getElementById('btn-theme'),
+  pwaBanner:  document.getElementById('pwa-banner'),
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -374,7 +397,7 @@ function applyTheme(theme) {
   currentTheme = theme;
   dom.body.className = theme;
   dom.btnTheme.textContent = theme === 'day' ? 'Nacht' : 'Tag';
-  try { localStorage.setItem(THEME_KEY, theme); } catch(e) {}
+  try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
 }
 
 function toggleTheme() {
@@ -385,17 +408,22 @@ function loadTheme() {
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === 'day' || saved === 'night') applyTheme(saved);
-  } catch(e) {}
+  } catch (e) {}
 }
 
 // ═══════════════════════════════════════════════════════════
-// PWA DETECTION
+// PWA: Banner, Offline (Service Worker)
 // ═══════════════════════════════════════════════════════════
 
 function checkPwaMode() {
   const isStandalone = window.navigator.standalone === true ||
     window.matchMedia('(display-mode: standalone)').matches;
   if (!isStandalone) dom.pwaBanner.classList.add('visible');
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -415,54 +443,35 @@ function setDistCls(cls) {
   dom.unit.className = 'dist-unit' + (cls ? ' ' + cls : '');
 }
 
-// +1 Min = mehr Zeit (Timer geht hoch), -1 Min = weniger Zeit.
-// Works both running and paused.
-function adjustTime(delta) {
-  const current = timer.running ? computeRemaining() : timer.remaining;
-  const next    = Math.max(60, Math.min(600, current + delta));
-  const diff    = next - current;
-  if (diff === 0) return;
-
-  if (timer.running) {
-    // To increase remaining by diff seconds, shift startedAt
-    // forward (into future) by same amount — computeRemaining() will
-    // then return a larger value.
-    timer.startedAt += diff * 1000;
-  } else {
-    timer.remaining      = next;
-    timer.elapsedAtPause = (TOTAL_SECONDS - next) * 1000;
-    dom.time.textContent = fmtTime(next);
-  }
-  setStatus('Zeit: ' + fmtTime(next));
+function renderTime(rem) {
+  dom.time.textContent = fmtTime(rem);
+  dom.time.classList.toggle('urgent', rem <= 10 && rem > 0);
 }
 
-// Always snap DOWN to current full minute.
-// e.g. 4:31 → 4:00, 4:59 → 4:00, 4:00 → 4:00 (no change)
-function syncToNearest() {
-  const rem     = timer.running ? computeRemaining() : timer.remaining;
-  const seconds = rem % 60;
-  if (seconds === 0) { setStatus('Bereits auf Minute'); return; }
+// Knöpfe passend zum Zustand beschriften/sperren – die EINZIGE Stelle dafür.
+function updateButtons() {
+  const b = dom.btnMain;
+  b.classList.remove('mode-start', 'mode-sync', 'mode-race');
+  const canAdjust = timer.state === 'idle' || (timer.state === 'running' && !timer.postStart);
+  dom.btnMinus1.disabled = !canAdjust;
+  dom.btnPlus1.disabled  = !canAdjust;
 
-  const target = rem - seconds; // always floor to full minute
-  const delta  = target - rem;  // always negative
-
-  if (timer.running) {
-    timer.startedAt += delta * 1000;
+  if (timer.state === 'idle') {
+    b.textContent = 'Start'; b.classList.add('mode-start'); b.disabled = false;
+  } else if (timer.state === 'running' && !timer.postStart) {
+    b.textContent = 'Sync';  b.classList.add('mode-sync');  b.disabled = false;
   } else {
-    timer.remaining      = target;
-    timer.elapsedAtPause = (TOTAL_SECONDS - target) * 1000;
-    dom.time.textContent = fmtTime(target);
+    b.textContent = timer.state === 'done' ? 'Ende' : 'Rennen';
+    b.classList.add('mode-race'); b.disabled = true;
   }
-  playTone(660, 0.15, 0.5);
-  setStatus('Sync → ' + fmtTime(target));
 }
 
 // ═══════════════════════════════════════════════════════════
-// WAKE LOCK
+// WAKE LOCK (Bildschirm anlassen)
 // ═══════════════════════════════════════════════════════════
 
 async function requestWakeLock() {
-  if (!('wakeLock' in navigator)) return;
+  if (!('wakeLock' in navigator) || infra.wakeLock) return;
   try {
     infra.wakeLock = await navigator.wakeLock.request('screen');
     infra.wakeLock.addEventListener('release', () => { infra.wakeLock = null; });
@@ -476,12 +485,22 @@ async function releaseWakeLock() {
   }
 }
 
+// Zurück in der App: Bildschirmsperre neu anfordern und verpasste
+// Sekunden/Signale sofort nachholen.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && timer.running) requestWakeLock();
+  if (document.visibilityState !== 'visible') return;
+  if (timer.state === 'running') { requestWakeLock(); tick(); }
 });
 
 // ═══════════════════════════════════════════════════════════
 // AUDIO
+//
+// iPhone-Besonderheiten:
+//  - Ton darf erst nach einem Fingertipp starten. Darum wird bei JEDEM
+//    Tipp geprüft, ob der Audio-Kontext läuft, und er ggf. fortgesetzt.
+//  - audioSession.type = 'playback' lässt Safari (ab iOS 17) Töne wie
+//    eine Musik-App behandeln, sie sollten dann auch bei
+//    eingeschaltetem Stumm-Schalter zu hören sein.
 // ═══════════════════════════════════════════════════════════
 
 function getAudioCtx() {
@@ -489,9 +508,27 @@ function getAudioCtx() {
   return infra.audioCtx;
 }
 
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  } catch (e) {}
+  try {
+    const ctx = getAudioCtx();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    // Ein stiller Mini-Ton "entsperrt" ältere iOS-Versionen endgültig
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination); src.start(0);
+  } catch (e) {}
+}
+
+['touchend', 'click'].forEach(ev =>
+  document.addEventListener(ev, unlockAudio, { passive: true, capture: true }));
+
 function playTone(freq, duration, volume = 0.7) {
   try {
     const ctx = getAudioCtx();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
     const osc  = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
@@ -509,32 +546,12 @@ function playTone(freq, duration, volume = 0.7) {
   } catch (e) {}
 }
 
-function playBeepSequence(freq, count, beepDur = 0.15, gap = 0.1) {
-  try {
-    const ctx = getAudioCtx();
-    for (let i = 0; i < count; i++) {
-      const osc  = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const t = ctx.currentTime + i * (beepDur + gap);
-      gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(0.6, t + 0.01);
-      gain.gain.linearRampToValueAtTime(0, t + beepDur);
-      osc.start(t);
-      osc.stop(t + beepDur + 0.01);
-    }
-  } catch (e) {}
-}
-
 // ═══════════════════════════════════════════════════════════
 // SPEECH
 // ═══════════════════════════════════════════════════════════
 
 setInterval(() => {
-  if (!timer.running || !window.speechSynthesis) return;
+  if (timer.state !== 'running' || !window.speechSynthesis) return;
   if (!window.speechSynthesis.speaking) {
     window.speechSynthesis.pause();
     window.speechSynthesis.resume();
@@ -601,52 +618,44 @@ function loadPersistedLine() {
     const raw = localStorage.getItem(GPS_STORAGE_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
-    if (data.pin && data.boat) {
-      gps.ptPin  = data.pin;
-      gps.ptBoat = data.boat;
-      renderPingButtons();
-    }
+    // Auch ein einzelnes gesetztes Ende wiederherstellen
+    if (data.pin)  gps.ptPin  = data.pin;
+    if (data.boat) gps.ptBoat = data.boat;
+    renderPingButtons();
   } catch (e) {}
 }
 
+function fmtCoords(pt) { return pt.lat.toFixed(5) + ' ' + pt.lng.toFixed(5); }
+
 function renderPingButtons() {
-  if (gps.ptPin) {
-    dom.btnPin.classList.add('pinged');
-    dom.coordsPin.textContent = gps.ptPin.lat.toFixed(4) + ' ' + gps.ptPin.lng.toFixed(4);
-  }
-  if (gps.ptBoat) {
-    dom.btnBoat.classList.add('pinged');
-    dom.coordsBoat.textContent = gps.ptBoat.lat.toFixed(4) + ' ' + gps.ptBoat.lng.toFixed(4);
-  }
+  dom.btnPin.classList.toggle('pinged', !!gps.ptPin);
+  dom.coordsPin.textContent = gps.ptPin ? fmtCoords(gps.ptPin) : 'nicht gesetzt';
+  dom.btnBoat.classList.toggle('pinged', !!gps.ptBoat);
+  dom.coordsBoat.textContent = gps.ptBoat ? fmtCoords(gps.ptBoat) : 'nicht gesetzt';
 }
 
 function pingPoint(which) {
-  if (!navigator.geolocation) { alert('GPS nicht verfuegbar auf diesem Geraet.'); return; }
+  // Kein alert(): ein Pop-up beim Steuern ist gefährlicher als eine Statuszeile
+  if (!navigator.geolocation) { setStatus('GPS nicht verfuegbar auf diesem Geraet'); return; }
   const btn = which === 'pin' ? dom.btnPin : dom.btnBoat;
-  btn.classList.remove('pinged');
-  btn.style.opacity = '0.5';
+  btn.classList.add('busy');
+  setStatus('GPS-Position wird bestimmt …');
 
   navigator.geolocation.getCurrentPosition(
     pos => {
-      const pt    = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      const label = pt.lat.toFixed(5) + ' ' + pt.lng.toFixed(5);
-      btn.style.opacity = '';
-      if (which === 'pin') {
-        gps.ptPin = pt;
-        dom.btnPin.classList.add('pinged');
-        dom.coordsPin.textContent = label;
-      } else {
-        gps.ptBoat = pt;
-        dom.btnBoat.classList.add('pinged');
-        dom.coordsBoat.textContent = label;
-      }
+      const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      btn.classList.remove('busy');
+      if (which === 'pin') gps.ptPin = pt; else gps.ptBoat = pt;
+      renderPingButtons();
       persistLine();
       renderDist();
       playTone(660, 0.2, 0.5);
+      setStatus((which === 'pin' ? 'Pin' : 'Boat') + ' gesetzt (±' + Math.round(pos.coords.accuracy) + ' m)');
     },
     err => {
-      btn.style.opacity = '';
-      alert('GPS-Fehler: ' + gpsErrorMessage(err));
+      btn.classList.remove('busy');
+      setStatus('GPS-Fehler: ' + gpsErrorMessage(err));
+      playTone(220, 0.4, 0.5);
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
@@ -662,32 +671,17 @@ function gpsErrorMessage(err) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// GPS WATCH
-//
-// Uses raw GPS position directly. Pin, Boat and live position
-// must all come from the same unfiltered source so the
-// perpendicular-distance calculation is consistent.
-// ═══════════════════════════════════════════════════════════
-
-// ═══════════════════════════════════════════════════════════
 // ADAPTIVE SMOOTHING
-//
-// A light moving average that adapts to movement:
-//   - When nearly stationary, it averages recent fixes to
-//     remove GPS jitter (the nervous ±2-3 m wobble).
-//   - When moving, it trusts the latest fix so the displayed
-//     position does not lag behind the boat.
-//
-// "Movement" is detected by the distance between the new raw
-// fix and the last smoothed position.
+// (Wird in Schritt "genauere Distanz" durch einen richtigen
+//  Filter ersetzt – hier vorerst unverändert.)
 // ═══════════════════════════════════════════════════════════
 
 const SMOOTH_WINDOW    = 4;     // max fixes to average when stationary
 const MOVE_THRESHOLD_M = 3;     // metres — above this, treat as moving
 
 const smooth = {
-  history: [],          // recent raw fixes {lat,lng}
-  last:    null,        // last smoothed position
+  history: [],
+  last:    null,
 };
 
 function metresBetween(a, b) {
@@ -699,21 +693,11 @@ function metresBetween(a, b) {
 }
 
 function smoothPosition(raw) {
-  // First fix — accept directly
-  if (!smooth.last) {
+  if (!smooth.last || metresBetween(raw, smooth.last) > MOVE_THRESHOLD_M) {
     smooth.history = [raw];
     smooth.last = raw;
     return raw;
   }
-
-  // If the boat clearly moved, reset the window and trust the new fix
-  if (metresBetween(raw, smooth.last) > MOVE_THRESHOLD_M) {
-    smooth.history = [raw];
-    smooth.last = raw;
-    return raw;
-  }
-
-  // Nearly stationary — average recent fixes to kill jitter
   smooth.history.push(raw);
   if (smooth.history.length > SMOOTH_WINDOW) smooth.history.shift();
 
@@ -732,6 +716,8 @@ function resetSmoothing() {
   smooth.last = null;
 }
 
+// Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend,
+// damit DTL nie eine veraltete Position anzeigt.
 function startGpsWatch() {
   if (!navigator.geolocation || gps.watchId !== null) return;
   resetSmoothing();
@@ -746,52 +732,28 @@ function startGpsWatch() {
     err => {
       if (err.code !== 3) dom.gpsWarning.classList.add('visible');
     },
-    {
-      enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: 10000,
-    }
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
 }
 
-function stopGpsWatch() {
-  if (gps.watchId !== null) {
-    navigator.geolocation.clearWatch(gps.watchId);
-    gps.watchId = null;
-  }
-  resetSmoothing();
-}
-
 function clearLine() {
-  gps.ptPin = null; gps.ptBoat = null; gps.myPos = null;
-  stopGpsWatch();
-  startGpsWatch(); // keep live position running for next ping
+  gps.ptPin = null; gps.ptBoat = null;
   try { localStorage.removeItem(GPS_STORAGE_KEY); } catch (e) {}
-  dom.btnPin.classList.remove('pinged');
-  dom.btnBoat.classList.remove('pinged');
-  dom.coordsPin.textContent  = 'nicht gesetzt';
-  dom.coordsBoat.textContent = 'nicht gesetzt';
+  renderPingButtons();
   dom.gpsWarning.classList.remove('visible');
-  dom.dist.textContent = '--'; setDistCls('');
+  renderDist();
+  setStatus('Linie geloescht');
 }
 
 // ═══════════════════════════════════════════════════════════
-// GEOMETRY — signed perpendicular distance to start line
+// GEOMETRY — vorzeichenbehafteter Abstand zur Startlinie
 //
-// The start line runs from Pin (left) to Boat (right) as seen
-// from a boat approaching the line on the pre-start side.
+// Die Linie läuft von Pin (links) nach Boat (rechts), gesehen von
+// einem Boot, das sich von der Vorstart-Seite nähert.
+// Kreuzprodukt (Pin→Boat) × (Pin→Position), geteilt durch die Länge:
 //
-// We define the sign using the cross product of:
-//   line vector    : Pin → Boat
-//   position vector: Pin → myPos
-//
-// With Pin on the left and Boat on the right, a boat on the
-// pre-start side (behind the line) is always on the SAME side
-// of the Pin→Boat vector. That side is, by the right-hand rule,
-// where the cross product is NEGATIVE.
-//
-//   Behind the line (pre-start)  → positive metres shown
-//   Over the line (OCS)          → negative metres shown
+//   vor der Linie (Vorstart-Seite) → negativ  (z. B. "-25")
+//   über der Linie (Frühstart/OCS) → positiv  (z. B. "+3")
 // ═══════════════════════════════════════════════════════════
 
 function signedDistToLine(p, pin, boat) {
@@ -801,47 +763,36 @@ function signedDistToLine(p, pin, boat) {
   const mPerDegLat = R * Math.PI / 180;
   const mPerDegLng = mPerDegLat * cosLat;
 
-  // Project to local metre coordinates (x = east, y = north)
+  // Lokale Meter-Koordinaten (x = Osten, y = Norden)
   const pinX  = pin.lng  * mPerDegLng, pinY  = pin.lat  * mPerDegLat;
   const boatX = boat.lng * mPerDegLng, boatY = boat.lat * mPerDegLat;
   const pX    = p.lng    * mPerDegLng, pY    = p.lat    * mPerDegLat;
 
-  // Line vector Pin → Boat
   const lineX = boatX - pinX;
   const lineY = boatY - pinY;
   const len   = Math.sqrt(lineX * lineX + lineY * lineY);
   if (len === 0) return 0;
 
-  // Position vector Pin → p
   const posX = pX - pinX;
   const posY = pY - pinY;
 
-  // 2D cross product (line × pos), normalised by line length.
-  // Sign indicates which side of the Pin→Boat vector p lies on.
-  const cross = (lineX * posY - lineY * posX) / len;
-
-  // When the boat approaches with Boat on its right and Pin on its
-  // left, it sits on the side where cross is negative. We keep that
-  // sign so that "before the line" reads as a negative distance,
-  // and crossing the line flips it to positive.
-  return cross;
+  return (lineX * posY - lineY * posX) / len;
 }
 
 function renderDist() {
   if (!gps.ptPin || !gps.ptBoat || !gps.myPos) {
-    dom.dist.textContent = '--'; setDistCls(''); return;
+    if (timer.postStart) { renderPostStartDist(); return; }
+    dom.dist.textContent = '--'; dom.unit.textContent = 'm'; setDistCls(''); return;
   }
 
-  const signed  = signedDistToLine(gps.myPos, gps.ptPin, gps.ptBoat);
-  const rounded = Math.round(signed);
+  dom.unit.textContent = 'm';
+  const rounded = Math.round(signedDistToLine(gps.myPos, gps.ptPin, gps.ptBoat));
 
   if (rounded > 0) {
-    // Over the line — OCS
-    dom.dist.textContent = '+' + rounded;
+    dom.dist.textContent = '+' + rounded;   // über der Linie – OCS
     setDistCls('ocs');
   } else {
-    // Before the line — distance shown with minus sign
-    dom.dist.textContent = rounded; // negative already has minus
+    dom.dist.textContent = rounded;         // vor der Linie, negativ
     const abs = Math.abs(rounded);
     if      (abs < 20)  setDistCls('green');
     else if (abs < 100) setDistCls('close');
@@ -849,196 +800,245 @@ function renderDist() {
   }
 }
 
+// Ohne gesetzte Linie zeigt der untere Block nach dem Start die Rennzeit
 function renderPostStartDist() {
   const e = Math.abs(timer.remaining);
-  dom.dist.textContent = '+' + Math.floor(e/60) + ':' + String(e%60).padStart(2,'0');
+  dom.dist.textContent = '+' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0');
   setDistCls('green'); dom.unit.textContent = '';
 }
 
 // ═══════════════════════════════════════════════════════════
-// SIGNAL FIRING
+// SIGNALE
 // ═══════════════════════════════════════════════════════════
 
-function fireSignal(phase) {
-  phase.dotEl.style.background  = phase.color;
-  phase.dotEl.style.borderColor = phase.color;
-  phase.dotEl.classList.add('fired');
-  setStripe(phase.color);
-  playTone(phase.freq, phase.toneDur);
-  doFlash(phase.color, phase.flashTimes);
-  if (phase.at === 0) {
-    speak('Start', true);
-    setStatus('Rennen laeuft');
-    timer.postStart = true;
-  }
+function markDot(ph, on) {
+  ph.dotEl.style.background  = on ? ph.color : 'transparent';
+  ph.dotEl.style.borderColor = on ? ph.color : 'var(--border)';
+  ph.dotEl.classList.toggle('fired', on);
 }
 
-function resetAllDots() {
+// Farbstreifen = Farbe des zuletzt ausgelösten Signals
+function refreshStripe() {
+  const last = SEQUENCE.filter(ph => timer.fired.has(ph.at)).pop();
+  setStripe(last ? last.color : null);
+}
+
+function fireSignal(phase) {
+  playTone(phase.freq, phase.toneDur);
+  doFlash(phase.color, phase.flashTimes);
+  if (phase.at === 0) speak('Start', true);
+}
+
+// Löst ALLE fälligen Signale aus (at >= Restzeit), nicht nur bei exakt
+// passender Sekunde. So geht kein Signal verloren, wenn das Handy kurz
+// hängt oder der Bildschirm aus war. Waren mehrere gleichzeitig fällig,
+// ertönt nur das jüngste – die anderen werden still als erledigt markiert.
+function checkSignals(rem) {
+  const due = SEQUENCE.filter(ph => ph.at >= rem && !timer.fired.has(ph.at));
+  if (!due.length) return;
+  due.forEach(ph => { timer.fired.add(ph.at); markDot(ph, true); });
+  refreshStripe();
+  fireSignal(due[due.length - 1]);
+}
+
+// Nach einem Zeitsprung (Sync, -1/+1 Min): Signale, deren Zeitpunkt
+// jetzt schon vorbei ist, gelten still als erledigt; Signale, die wieder
+// in der Zukunft liegen, werden erneut scharf geschaltet. Ein Signal
+// GENAU auf der neuen Zeit bleibt offen und ertönt beim nächsten Tick.
+function realignSignals(newRem) {
   SEQUENCE.forEach(ph => {
-    ph.dotEl.style.background  = 'transparent';
-    ph.dotEl.style.borderColor = 'var(--border)';
-    ph.dotEl.classList.remove('fired');
+    if (ph.at > newRem)      { timer.fired.add(ph.at);    markDot(ph, true); }
+    else if (ph.at < newRem) { timer.fired.delete(ph.at); markDot(ph, false); }
   });
+  refreshStripe();
 }
 
 // ═══════════════════════════════════════════════════════════
 // TIMER
 // ═══════════════════════════════════════════════════════════
 
-function computeRemaining() {
-  const totalElapsedMs = (Date.now() - timer.startedAt) + timer.elapsedAtPause;
-  return TOTAL_SECONDS - Math.floor(totalElapsedMs / 1000);
+function remainingMs() {
+  return timer.state === 'running' ? timer.zeroAt - Date.now() : timer.idleRem * 1000;
 }
 
-function timerLoop() {
-  const rem = computeRemaining();
+// Ganze Sekunden, aufgerundet: Die Anzeige springt in dem Moment auf
+// "4:00", in dem exakt 240,000 s übrig sind – genau dann ertönt auch
+// das Signal (bei 240,3 s steht noch "4:01").
+function toSeconds(ms) {
+  const s = Math.ceil(ms / 1000);
+  return s === 0 ? 0 : s;   // -0 vermeiden
+}
+
+function tick() {
+  if (timer.state !== 'running') return;
+  const rem = toSeconds(remainingMs());
+
   if (rem !== timer.remaining) {
+    // Ansagen/Pieptöne nur bei einem normalen 1-Sekunden-Schritt,
+    // nicht beim Nachholen nach einer Unterbrechung.
+    const normalStep = timer.remaining - rem === 1;
     timer.remaining = rem;
-    dom.time.textContent = fmtTime(rem);
-    dom.time.classList.toggle('urgent', rem <= 10 && rem > 0);
+    renderTime(rem);
 
-    SEQUENCE.forEach(ph => {
-      if (rem === ph.at && !timer.firedSignals.has(ph.at)) {
-        timer.firedSignals.add(ph.at);
-        fireSignal(ph);
-      }
-    });
+    if (normalStep) {
+      if      (rem > 60 && rem % 30 === 0 && rem !== 300 && rem !== 240) announceTime(rem);
+      else if (rem > 20 && rem <= 60 && rem % 10 === 0 && rem !== 60)    announceTime(rem);
+      else if (rem > 0  && rem <= 20)                                     announceTime(rem);
 
-    if      (rem > 60 && rem % 30 === 0 && rem !== 300 && rem !== 240) announceTime(rem);
-    else if (rem > 20 && rem <= 60 && rem % 10 === 0 && rem !== 60)    announceTime(rem);
-    else if (rem > 0  && rem <= 20)                                     announceTime(rem);
-
-    if (rem === 70)            setStatus('10s bis 1-Min-Signal');
-    if (rem > 60 && rem <= 70) playTone(660, 0.08, 0.5);
-    if (rem === 10)            setStatus('10 Sekunden bis Start!');
-    if (rem > 0 && rem <= 10)  playTone(880, 0.08, 0.5);
-
-    if (timer.postStart) {
-      if (gps.ptPin && gps.ptBoat) renderDist();
-      else renderPostStartDist();
+      if (rem > 60 && rem <= 70) playTone(660, 0.08, 0.5);
+      if (rem > 0  && rem <= 10) playTone(880, 0.08, 0.5);
     }
-
-    if (rem <= -3600) {
-      // Auto-stop after 1h post-start. Clean up running state fully
-      // so that any subsequent pauseTimer() call is a safe no-op.
-      timer.running   = false;
-      timer.startedAt = null;
-      return;
-    }
+    if (rem === 70) setStatus('10 s bis 1-Min-Signal');
+    if (rem === 10) setStatus('10 Sekunden bis Start!');
   }
-  infra.rafId = requestAnimationFrame(timerLoop);
+
+  checkSignals(rem);
+
+  if (rem <= 0 && !timer.postStart) {
+    timer.postStart = true;
+    setStatus('Rennen laeuft');
+    updateButtons();
+  }
+  if (timer.postStart && !(gps.ptPin && gps.ptBoat)) renderPostStartDist();
+
+  if (rem <= AUTO_STOP_AFTER) finishTimer();
 }
 
-// ═══════════════════════════════════════════════════════════
-// MAIN BUTTON STYLE  — single place that knows theme + state
-// ═══════════════════════════════════════════════════════════
+function startTicking() {
+  stopTicking();
+  timer.tickId = setInterval(tick, TICK_MS);
+}
 
-function applyMainBtnStyle(state) {
-  // state: 'start' | 'pause' | 'resume'
-  const night = currentTheme === 'night';
-  switch (state) {
-    case 'start':
-      dom.btnMain.textContent      = 'Start';
-      dom.btnMain.style.background = night ? '#fff' : '#111';
-      dom.btnMain.style.color      = night ? '#000' : '#fff';
-      break;
-    case 'pause':
-      dom.btnMain.textContent      = 'Pause';
-      dom.btnMain.style.background = '#c87000';
-      dom.btnMain.style.color      = '#fff';
-      break;
-    case 'resume':
-      dom.btnMain.textContent      = 'Weiter';
-      dom.btnMain.style.background = '#0077aa';
-      dom.btnMain.style.color      = '#fff';
-      break;
-  }
+function stopTicking() {
+  if (timer.tickId !== null) clearInterval(timer.tickId);
+  timer.tickId = null;
 }
 
 // ═══════════════════════════════════════════════════════════
 // CONTROLS
 // ═══════════════════════════════════════════════════════════
 
-function handleMain() { timer.running ? pauseTimer() : startTimer(); }
+function handleMain() {
+  if (timer.state === 'idle') startTimer();
+  else if (timer.state === 'running' && !timer.postStart) syncToNearest();
+}
 
 function startTimer() {
-  getAudioCtx();
+  unlockAudio();
   unlockSpeech();
   requestWakeLock();
 
-  if (gps.ptPin && gps.ptBoat) startGpsWatch();
-  timer.startedAt = Date.now();
-  timer.running   = true;
+  timer.state     = 'running';
+  timer.zeroAt    = Date.now() + timer.idleRem * 1000;
+  timer.remaining = timer.idleRem;
   timer.postStart = false;
-  applyMainBtnStyle('pause');
-  setStatus('Sequenz laeuft');
+  timer.fired.clear();
+  realignSignals(timer.remaining); // bei Start auf 3:00: 5- und 4-Min-Signal still als erledigt
 
-  if (timer.remaining === TOTAL_SECONDS && !timer.firedSignals.has(300)) {
-    timer.firedSignals.add(300);
-    fireSignal(SEQUENCE[0]);
+  updateButtons();
+  setStatus('Sequenz laeuft – bei jedem Signal ggf. Sync');
+  startTicking();
+  checkSignals(timer.remaining);   // Signal genau zur Startzeit (z. B. Warnsignal bei 5:00) sofort
+}
+
+// -1 / +1 Min: vor dem Start und während der Sequenz, nicht im Rennen.
+function adjustTime(delta) {
+  if (timer.state === 'idle') {
+    const next = timer.idleRem + delta;
+    if (next < 60 || next > MAX_SECONDS) { setStatus('Nicht moeglich (1:00 bis 10:00)'); return; }
+    timer.idleRem = timer.remaining = next;
+    renderTime(next);
+    setStatus('Startzeit: ' + fmtTime(next));
+    return;
   }
+  if (timer.state !== 'running' || timer.postStart) return;
 
-  infra.rafId = requestAnimationFrame(timerLoop);
+  const nextMs = remainingMs() + delta * 1000;
+  if (nextMs < 1000 || nextMs > MAX_SECONDS * 1000) { setStatus('Nicht moeglich'); return; }
+  timer.zeroAt += delta * 1000;
+  const next = toSeconds(nextMs);
+  realignSignals(next);
+  timer.remaining = next;
+  renderTime(next);
+  setStatus('Zeit: ' + fmtTime(next));
 }
 
-function pauseTimer() {
-  // Guard: if timer auto-stopped (startedAt already null), nothing to do
-  if (!timer.running || timer.startedAt === null) return;
-  timer.elapsedAtPause += Date.now() - timer.startedAt;
-  timer.startedAt = null; timer.running = false;
-  cancelAnimationFrame(infra.rafId); releaseWakeLock();
-  applyMainBtnStyle('resume');
-  setStatus('Pausiert');
+// Sync: beim Hören/Sehen eines Signals drücken. Die Restzeit springt
+// EXAKT (auf die Millisekunde) auf die volle Minute darunter.
+// Kleine Toleranz: Geht der Timer bis zu 2 s vor (zeigt z. B. 3:59 beim
+// 4-Minuten-Signal), wird trotzdem auf 4:00 korrigiert statt auf 3:00.
+function syncToNearest() {
+  if (timer.state !== 'running' || timer.postStart) return;
+  const ms     = remainingMs();
+  const target = Math.floor((ms + SYNC_TOLERANCE * 1000) / 60000) * 60;
+  if (target < 60) { setStatus('Sync nur bis zum 1-Min-Signal'); return; }
+
+  timer.zeroAt = Date.now() + target * 1000;
+  realignSignals(target);
+  timer.remaining = target;
+  renderTime(target);
+  if (timer.fired.has(target)) playTone(660, 0.15, 0.5);  // Bestätigung
+  checkSignals(target);                                  // sonst ertönt das Signal selbst
+  setStatus('Sync → ' + fmtTime(target));
 }
 
-function syncTo(seconds) {
-  if (!timer.running) return;
-  const diff = timer.remaining - seconds;
-  if (diff <= 0 || diff >= 60) { setStatus('Sync nur innerhalb 60s moeglich'); return; }
-  const targetElapsedMs = (TOTAL_SECONDS - seconds) * 1000;
-  timer.elapsedAtPause  = targetElapsedMs - (Date.now() - timer.startedAt);
-  if (timer.elapsedAtPause < 0) timer.elapsedAtPause = 0;
-  setStatus('Sync ' + (seconds / 60) + ' Min');
-  playTone(660, 0.1, 0.6);
+function finishTimer() {
+  stopTicking();
+  timer.state = 'done';
+  releaseWakeLock();
+  updateButtons();
+  setStatus('Beendet – Reset gedrueckt halten fuer neuen Start');
 }
 
 function resetTimer() {
-  timer.running = false; timer.postStart = false;
-  timer.remaining = TOTAL_SECONDS; timer.startedAt = null;
-  timer.elapsedAtPause = 0; timer.firedSignals.clear();
-  cancelAnimationFrame(infra.rafId); releaseWakeLock(); stopGpsWatch();
-  dom.time.textContent         = fmtTime(TOTAL_SECONDS);
-  dom.time.classList.remove('urgent');
-  dom.unit.textContent         = 'm';
-  applyMainBtnStyle('start');
-  setStatus('Linie setzen, dann Timer starten');
+  stopTicking();
+  releaseWakeLock();
+  timer.state     = 'idle';
+  timer.zeroAt    = null;
+  timer.idleRem   = TOTAL_SECONDS;
+  timer.remaining = TOTAL_SECONDS;
+  timer.postStart = false;
+  timer.fired.clear();
+  SEQUENCE.forEach(ph => markDot(ph, false));
   setStripe(null);
-  resetAllDots();
-  if (gps.ptPin && gps.ptBoat) renderDist();
-  else { dom.dist.textContent = '--'; setDistCls(''); }
+  renderTime(TOTAL_SECONDS);
+  renderDist();
+  updateButtons();
+  setStatus('Zurueckgesetzt – beim Warnsignal Start druecken');
 }
 
-function triggerRecall() {
-  timer.running = false;
-  cancelAnimationFrame(infra.rafId);
-  playBeepSequence(440, 6, 0.15, 0.1);
-  doFlash('#cc0000', 5);
-  dom.recallOverlay.classList.add('visible');
-}
-
-function closeRecall() {
-  dom.recallOverlay.classList.remove('visible');
-  resetTimer();
-}
+// Reset nur durch Gedrückthalten (0,8 s) – verhindert versehentliches
+// Löschen des laufenden Timers mit nassen Fingern.
+(function setupResetHold() {
+  let holdTimer = null;
+  const btn = dom.btnReset;
+  const cancel = () => {
+    clearTimeout(holdTimer); holdTimer = null;
+    btn.classList.remove('holding');
+  };
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    btn.classList.add('holding');
+    holdTimer = setTimeout(() => {
+      cancel();
+      resetTimer();
+      playTone(440, 0.25, 0.5);
+    }, RESET_HOLD_MS);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, cancel));
+  btn.addEventListener('click', () => {
+    if (timer.state === 'idle') return;
+    setStatus('Zum Zuruecksetzen gedrueckt halten');
+  });
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+})();
 
 // ═══════════════════════════════════════════════════════════
 // PUBLIC API
 // ═══════════════════════════════════════════════════════════
 
 const App = {
-  handleMain, pingPoint, clearLine, toggleTheme,
-  adjustTime, syncToNearest, triggerRecall, closeRecall,
-  resetTimer,
+  handleMain, pingPoint, clearLine, toggleTheme, adjustTime,
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -1048,10 +1048,9 @@ const App = {
 loadTheme();
 checkPwaMode();
 loadPersistedLine();
-
-// Start GPS watch immediately on load so DTL shows
-// even before the timer is started.
+updateButtons();
 startGpsWatch();
+registerServiceWorker();
 </script>
 </body>
 </html>
