@@ -146,6 +146,9 @@
     body.night .big-num.close { color: #ffaa00; }
     body.night .big-num.green { color: #00ee77; }
 
+    /* GPS ungenau oder veraltet: Zahl grau statt falsch-präzise */
+    .big-num.weak, body.night .big-num.weak { color: var(--muted); }
+
     .dist-unit {
       font-size: 18px; font-weight: 700;
       letter-spacing: 4px; text-transform: uppercase;
@@ -350,11 +353,10 @@ const timer = {
 };
 
 const gps = {
-  ptPin:    null,   // linkes Ende der Startlinie (Pin)
-  ptBoat:   null,   // rechtes Ende der Startlinie (Boat)
-  myPos:    null,   // aktuelle Position
-  accuracy: null,   // aktuelle Genauigkeit in Metern
+  ptPin:    null,   // linkes Ende der Startlinie (Pin)  {lat, lng, sigma}
+  ptBoat:   null,   // rechtes Ende der Startlinie (Boat) {lat, lng, sigma}
   watchId:  null,
+  error:    false,  // letzte GPS-Meldung war ein Fehler
 };
 
 const infra = {
@@ -625,40 +627,36 @@ function loadPersistedLine() {
   } catch (e) {}
 }
 
-function fmtCoords(pt) { return pt.lat.toFixed(5) + ' ' + pt.lng.toFixed(5); }
-
 function renderPingButtons() {
+  const label = pt => pt ? 'gesetzt ±' + Math.max(1, Math.round(pt.sigma || 0)) + ' m' : 'nicht gesetzt';
   dom.btnPin.classList.toggle('pinged', !!gps.ptPin);
-  dom.coordsPin.textContent = gps.ptPin ? fmtCoords(gps.ptPin) : 'nicht gesetzt';
+  dom.coordsPin.textContent = label(gps.ptPin);
   dom.btnBoat.classList.toggle('pinged', !!gps.ptBoat);
-  dom.coordsBoat.textContent = gps.ptBoat ? fmtCoords(gps.ptBoat) : 'nicht gesetzt';
+  dom.coordsBoat.textContent = label(gps.ptBoat);
 }
 
+// Linienende setzen: Es wird die GEFILTERTE aktuelle Position genommen
+// (dieselbe Quelle wie die Live-Distanz) – keine einzelne Rohmessung.
+// Man kann also im Vorbeifahren tippen; wer kurz verweilt, bekommt
+// automatisch einen genaueren Punkt, weil der Filter dann mittelt.
 function pingPoint(which) {
   // Kein alert(): ein Pop-up beim Steuern ist gefährlicher als eine Statuszeile
   if (!navigator.geolocation) { setStatus('GPS nicht verfuegbar auf diesem Geraet'); return; }
-  const btn = which === 'pin' ? dom.btnPin : dom.btnBoat;
-  btn.classList.add('busy');
-  setStatus('GPS-Position wird bestimmt …');
-
-  navigator.geolocation.getCurrentPosition(
-    pos => {
-      const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      btn.classList.remove('busy');
-      if (which === 'pin') gps.ptPin = pt; else gps.ptBoat = pt;
-      renderPingButtons();
-      persistLine();
-      renderDist();
-      playTone(660, 0.2, 0.5);
-      setStatus((which === 'pin' ? 'Pin' : 'Boat') + ' gesetzt (±' + Math.round(pos.coords.accuracy) + ' m)');
-    },
-    err => {
-      btn.classList.remove('busy');
-      setStatus('GPS-Fehler: ' + gpsErrorMessage(err));
-      playTone(220, 0.4, 0.5);
-    },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-  );
+  const est = estimateAt(Date.now());
+  if (!est || est.ageMs > STALE_MS) {
+    setStatus('Noch keine aktuelle GPS-Position – kurz warten');
+    playTone(220, 0.4, 0.5);
+    return;
+  }
+  const pt = { lat: est.lat, lng: est.lng, sigma: est.sigma };
+  if (which === 'pin') gps.ptPin = pt; else gps.ptBoat = pt;
+  renderPingButtons();
+  persistLine();
+  renderDist();
+  playTone(660, 0.2, 0.5);
+  const name = which === 'pin' ? 'Pin' : 'Boat';
+  setStatus(name + ' gesetzt (±' + Math.max(1, Math.round(est.sigma)) + ' m)' +
+            (est.sigma > MAX_SIGMA_OK ? ' – ungenau, besser nochmal' : ''));
 }
 
 function gpsErrorMessage(err) {
@@ -671,67 +669,163 @@ function gpsErrorMessage(err) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// ADAPTIVE SMOOTHING
-// (Wird in Schritt "genauere Distanz" durch einen richtigen
-//  Filter ersetzt – hier vorerst unverändert.)
+// POSITIONSFILTER (Kalman-Filter)
+//
+// Statt einfach die letzten Messungen zu mitteln, schätzt der Filter
+// Position UND Geschwindigkeit des Bootes:
+//   1. Vorhersage: "Bei dieser Geschwindigkeit müsste das Boot jetzt
+//      hier sein" – darum hinkt die Anzeige bei Fahrt nicht hinterher.
+//   2. Korrektur: Jede neue GPS-Messung zieht die Schätzung zu sich,
+//      umso stärker, je genauer das iPhone die Messung selbst einstuft.
+//   3. Die vom iPhone per Doppler gemessene Geschwindigkeit (sehr genau,
+//      ~0,1–0,5 m/s) fließt ebenfalls ein.
+//   4. Ausreißer, die physikalisch nicht passen, werden verworfen.
+//      Kommen mehrere "Ausreißer" hintereinander, war es ein echter
+//      Sprung, und der Filter startet an der neuen Position neu.
+//
+// Gerechnet wird in einem lokalen Meter-Raster (x = Ost, y = Nord),
+// beide Achsen unabhängig mit je [Position, Geschwindigkeit].
 // ═══════════════════════════════════════════════════════════
 
-const SMOOTH_WINDOW    = 4;     // max fixes to average when stationary
-const MOVE_THRESHOLD_M = 3;     // metres — above this, treat as moving
+const ACC_NOISE     = 0.8;    // m/s²: wie stark das Boot unvorhersehbar beschleunigt
+const VEL_NOISE     = 0.4;    // m/s: Messfehler der Doppler-Geschwindigkeit
+const MIN_POS_SIGMA = 2;      // m: genauer als das ist eine Einzelmessung nie
+const GATE          = 4;      // Ausreißer: weiter als 4 Standardabweichungen daneben
+const MAX_REJECTS   = 3;      // so viele Ausreißer in Folge = echter Sprung
+const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
+const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
+const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
-const smooth = {
-  history: [],
-  last:    null,
+const R_EARTH  = 6371000;
+const M_PER_DEG_LAT = R_EARTH * Math.PI / 180;
+
+const kf = {
+  origin:  null,   // {lat, lng, mPerDegLng} – Nullpunkt des Meter-Rasters
+  ax:      null,   // Ost-Achse  {p, v, P00, P01, P11}
+  ay:      null,   // Nord-Achse
+  t:       null,   // ms-Zeitstempel des Zustands
+  rejects: 0,
 };
 
-function metresBetween(a, b) {
-  const R = 6371000;
-  const lat0 = (a.lat + b.lat) / 2 * Math.PI / 180;
-  const dLat = (b.lat - a.lat) * Math.PI / 180 * R;
-  const dLng = (b.lng - a.lng) * Math.PI / 180 * R * Math.cos(lat0);
-  return Math.sqrt(dLat * dLat + dLng * dLng);
+function toLocal(lat, lng) {
+  return { x: (lng - kf.origin.lng) * kf.origin.mPerDegLng,
+           y: (lat - kf.origin.lat) * M_PER_DEG_LAT };
+}
+function toGeo(x, y) {
+  return { lat: kf.origin.lat + y / M_PER_DEG_LAT,
+           lng: kf.origin.lng + x / kf.origin.mPerDegLng };
 }
 
-function smoothPosition(raw) {
-  if (!smooth.last || metresBetween(raw, smooth.last) > MOVE_THRESHOLD_M) {
-    smooth.history = [raw];
-    smooth.last = raw;
-    return raw;
+function axisInit(p, v, posVar, velVar) {
+  return { p, v, P00: posVar, P01: 0, P11: velVar };
+}
+
+// Zustand um dt Sekunden weiterrechnen (konstante Geschwindigkeit + Rauschen)
+function axisPredict(a, dt) {
+  if (dt <= 0) return;
+  const q = ACC_NOISE * ACC_NOISE;
+  a.p  += a.v * dt;
+  a.P00 += 2 * dt * a.P01 + dt * dt * a.P11 + q * dt * dt * dt * dt / 4;
+  a.P01 += dt * a.P11 + q * dt * dt * dt / 2;
+  a.P11 += q * dt * dt;
+}
+
+// Messung der Position (z in m, Varianz r)
+function axisUpdatePos(a, z, r) {
+  const S = a.P00 + r, K0 = a.P00 / S, K1 = a.P01 / S, y = z - a.p;
+  a.p += K0 * y; a.v += K1 * y;
+  const P00 = a.P00, P01 = a.P01;
+  a.P00 = (1 - K0) * P00;
+  a.P01 = (1 - K0) * P01;
+  a.P11 = a.P11 - K1 * P01;
+}
+
+// Messung der Geschwindigkeit (z in m/s, Varianz r)
+function axisUpdateVel(a, z, r) {
+  const S = a.P11 + r, K0 = a.P01 / S, K1 = a.P11 / S, y = z - a.v;
+  a.p += K0 * y; a.v += K1 * y;
+  const P01 = a.P01, P11 = a.P11;
+  a.P00 = a.P00 - K0 * P01;
+  a.P01 = (1 - K1) * P01;
+  a.P11 = (1 - K1) * P11;
+}
+
+// Doppler-Geschwindigkeit aus der GPS-Meldung (oder null, wenn ungültig)
+function dopplerVelocity(c) {
+  const s = c.speed;
+  if (typeof s !== 'number' || !isFinite(s) || s < 0) return null;
+  const h = c.heading;
+  if (typeof h === 'number' && isFinite(h) && h >= 0) {
+    const rad = h * Math.PI / 180;
+    return { vx: s * Math.sin(rad), vy: s * Math.cos(rad) };
   }
-  smooth.history.push(raw);
-  if (smooth.history.length > SMOOTH_WINDOW) smooth.history.shift();
-
-  let sumLat = 0, sumLng = 0;
-  smooth.history.forEach(p => { sumLat += p.lat; sumLng += p.lng; });
-  const avg = {
-    lat: sumLat / smooth.history.length,
-    lng: sumLng / smooth.history.length,
-  };
-  smooth.last = avg;
-  return avg;
+  // Ohne Kurs ist die Geschwindigkeit nur bei Stillstand verwertbar
+  return s < 0.3 ? { vx: 0, vy: 0 } : null;
 }
 
-function resetSmoothing() {
-  smooth.history = [];
-  smooth.last = null;
+function kfReset(z, sigma, vel, t) {
+  const velVar = vel ? VEL_NOISE * VEL_NOISE : 4;
+  kf.ax = axisInit(z.x, vel ? vel.vx : 0, sigma * sigma, velVar);
+  kf.ay = axisInit(z.y, vel ? vel.vy : 0, sigma * sigma, velVar);
+  kf.t = t;
+  kf.rejects = 0;
 }
 
-// Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend,
-// damit DTL nie eine veraltete Position anzeigt.
+function kfAddFix(pos) {
+  const c = pos.coords;
+  const t = pos.timestamp || Date.now();
+  if (!kf.origin) {
+    kf.origin = { lat: c.latitude, lng: c.longitude,
+                  mPerDegLng: M_PER_DEG_LAT * Math.cos(c.latitude * Math.PI / 180) };
+  }
+  const z = toLocal(c.latitude, c.longitude);
+  // iPhone-"accuracy" ist ein Radius; pro Achse etwa 0,7 davon als Standardabweichung
+  const sigma = Math.max(MIN_POS_SIGMA, (c.accuracy || 10) * 0.7);
+  const vel = dopplerVelocity(c);
+
+  const dt = kf.t === null ? 0 : (t - kf.t) / 1000;
+  if (!kf.ax || dt > 30 || dt < -1) { kfReset(z, sigma, vel, t); return; }
+
+  axisPredict(kf.ax, dt); axisPredict(kf.ay, dt);
+  if (dt > 0) kf.t = t;
+
+  // Ausreißer-Test: Wie unwahrscheinlich ist diese Messung?
+  const r  = sigma * sigma;
+  const yx = z.x - kf.ax.p, yy = z.y - kf.ay.p;
+  const d2 = yx * yx / (kf.ax.P00 + r) + yy * yy / (kf.ay.P00 + r);
+  if (d2 > GATE * GATE) {
+    kf.rejects++;
+    if (kf.rejects >= MAX_REJECTS) kfReset(z, sigma, vel, t);   // echter Sprung
+    return;
+  }
+  kf.rejects = 0;
+
+  axisUpdatePos(kf.ax, z.x, r); axisUpdatePos(kf.ay, z.y, r);
+  if (vel) {
+    const rv = VEL_NOISE * VEL_NOISE;
+    axisUpdateVel(kf.ax, vel.vx, rv); axisUpdateVel(kf.ay, vel.vy, rv);
+  }
+}
+
+// Beste Schätzung der Position JETZT (bis zu 3 s vorausgerechnet)
+function estimateAt(nowMs) {
+  if (!kf.ax) return null;
+  const ageMs = nowMs - kf.t;
+  const dt = Math.max(0, Math.min(ageMs / 1000, MAX_EXTRAP_S));
+  const x = kf.ax.p + kf.ax.v * dt;
+  const y = kf.ay.p + kf.ay.v * dt;
+  const varPos = (kf.ax.P00 + kf.ay.P00) / 2 + dt * dt * (kf.ax.P11 + kf.ay.P11) / 2;
+  const geo = toGeo(x, y);
+  return { lat: geo.lat, lng: geo.lng, sigma: Math.sqrt(varPos), ageMs,
+           speed: Math.hypot(kf.ax.v, kf.ay.v) };
+}
+
+// Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend.
 function startGpsWatch() {
   if (!navigator.geolocation || gps.watchId !== null) return;
-  resetSmoothing();
   gps.watchId = navigator.geolocation.watchPosition(
-    pos => {
-      const raw = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      gps.myPos = smoothPosition(raw);
-      gps.accuracy = pos.coords.accuracy;
-      dom.gpsWarning.classList.remove('visible');
-      renderDist();
-    },
-    err => {
-      if (err.code !== 3) dom.gpsWarning.classList.add('visible');
-    },
+    pos => { gps.error = false; kfAddFix(pos); renderDist(); },
+    err => { if (err.code !== 3) { gps.error = true; renderDist(); } },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
 }
@@ -740,7 +834,6 @@ function clearLine() {
   gps.ptPin = null; gps.ptBoat = null;
   try { localStorage.removeItem(GPS_STORAGE_KEY); } catch (e) {}
   renderPingButtons();
-  dom.gpsWarning.classList.remove('visible');
   renderDist();
   setStatus('Linie geloescht');
 }
@@ -754,50 +847,61 @@ function clearLine() {
 //
 //   vor der Linie (Vorstart-Seite) → negativ  (z. B. "-25")
 //   über der Linie (Frühstart/OCS) → positiv  (z. B. "+3")
+//
+// "along" sagt, wo man entlang der Linie ist: 0 = auf Höhe Pin,
+// 1 = auf Höhe Boat, <0 / >1 = seitlich außerhalb.
 // ═══════════════════════════════════════════════════════════
 
-function signedDistToLine(p, pin, boat) {
-  const R      = 6371000;
+function lineGeometry(p, pin, boat) {
   const lat0   = (pin.lat + boat.lat) / 2;
-  const cosLat = Math.cos(lat0 * Math.PI / 180);
-  const mPerDegLat = R * Math.PI / 180;
-  const mPerDegLng = mPerDegLat * cosLat;
+  const mPerDegLng = M_PER_DEG_LAT * Math.cos(lat0 * Math.PI / 180);
 
-  // Lokale Meter-Koordinaten (x = Osten, y = Norden)
-  const pinX  = pin.lng  * mPerDegLng, pinY  = pin.lat  * mPerDegLat;
-  const boatX = boat.lng * mPerDegLng, boatY = boat.lat * mPerDegLat;
-  const pX    = p.lng    * mPerDegLng, pY    = p.lat    * mPerDegLat;
+  // Lokale Meter-Koordinaten relativ zu Pin (x = Osten, y = Norden)
+  const lineX = (boat.lng - pin.lng) * mPerDegLng, lineY = (boat.lat - pin.lat) * M_PER_DEG_LAT;
+  const posX  = (p.lng    - pin.lng) * mPerDegLng, posY  = (p.lat    - pin.lat) * M_PER_DEG_LAT;
+  const len2  = lineX * lineX + lineY * lineY;
+  if (len2 === 0) return { dist: 0, along: 0 };
+  const len = Math.sqrt(len2);
 
-  const lineX = boatX - pinX;
-  const lineY = boatY - pinY;
-  const len   = Math.sqrt(lineX * lineX + lineY * lineY);
-  if (len === 0) return 0;
+  return {
+    dist:  (lineX * posY - lineY * posX) / len,
+    along: (lineX * posX + lineY * posY) / len2,
+  };
+}
 
-  const posX = pX - pinX;
-  const posY = pY - pinY;
-
-  return (lineX * posY - lineY * posX) / len;
+function signedDistToLine(p, pin, boat) {
+  return lineGeometry(p, pin, boat).dist;
 }
 
 function renderDist() {
-  if (!gps.ptPin || !gps.ptBoat || !gps.myPos) {
+  const est = estimateAt(Date.now());
+  const stale = !est || est.ageMs > STALE_MS;
+  dom.gpsWarning.classList.toggle('visible', gps.error || (!!est && stale));
+
+  if (!gps.ptPin || !gps.ptBoat || !est) {
     if (timer.postStart) { renderPostStartDist(); return; }
     dom.dist.textContent = '--'; dom.unit.textContent = 'm'; setDistCls(''); return;
   }
 
-  dom.unit.textContent = 'm';
-  const rounded = Math.round(signedDistToLine(gps.myPos, gps.ptPin, gps.ptBoat));
+  const g = lineGeometry(est, gps.ptPin, gps.ptBoat);
+  const rounded = Math.round(g.dist);
+  // Gesamtunsicherheit: eigene Position + Linienenden
+  const sigma = Math.sqrt(est.sigma * est.sigma +
+                          ((gps.ptPin.sigma || 0) ** 2 + (gps.ptBoat.sigma || 0) ** 2) / 2);
 
-  if (rounded > 0) {
-    dom.dist.textContent = '+' + rounded;   // über der Linie – OCS
-    setDistCls('ocs');
-  } else {
-    dom.dist.textContent = rounded;         // vor der Linie, negativ
-    const abs = Math.abs(rounded);
-    if      (abs < 20)  setDistCls('green');
-    else if (abs < 100) setDistCls('close');
-    else                setDistCls('');
-  }
+  let unit = 'm ±' + Math.max(1, Math.round(sigma));
+  if (g.along < 0) unit += ' · jenseits Pin';
+  if (g.along > 1) unit += ' · jenseits Boat';
+  dom.unit.textContent = unit;
+
+  dom.dist.textContent = rounded > 0 ? '+' + rounded : String(rounded);
+
+  if (stale || sigma > MAX_SIGMA_OK) { setDistCls('weak'); return; }
+  if (rounded > 0) { setDistCls('ocs'); return; }          // über der Linie – OCS
+  const abs = Math.abs(rounded);
+  if      (abs < 20)  setDistCls('green');
+  else if (abs < 100) setDistCls('close');
+  else                setDistCls('');
 }
 
 // Ohne gesetzte Linie zeigt der untere Block nach dem Start die Rennzeit
@@ -1050,6 +1154,7 @@ checkPwaMode();
 loadPersistedLine();
 updateButtons();
 startGpsWatch();
+setInterval(renderDist, 250);   // flüssige Anzeige zwischen den GPS-Meldungen
 registerServiceWorker();
 </script>
 </body>

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<!--
+  Automatische Tests für den Starttimer.
+
+  Ausführen: im Projektordner einen kleinen Webserver starten
+      python3 -m http.server 8765
+  und im Browser öffnen:
+      http://127.0.0.1:8765/tests/test.html
+
+  Die App läuft dabei in einem Rahmen mit SIMULIERTER Uhr und
+  simuliertem GPS; Töne und Sprache werden nur aufgezeichnet.
+-->
+<html><head><meta charset="utf-8"><title>Starttimer Tests</title>
+<style>
+  body{font:13px monospace;margin:8px} .ok{color:#070} .bad{color:#c00;font-weight:bold}
+  .info{color:#555} h3{margin:10px 0 4px} iframe{width:390px;height:700px;border:1px solid #999}
+</style>
+</head><body>
+<div id="out"></div>
+<iframe id="app"></iframe>
+<script>
+const PRELUDE = `<base href="../"><script>
+window.__now = 1000000;
+Date.now = () => window.__now;
+window.setInterval = () => 1; window.clearInterval = () => {};
+window.__tones = []; window.__spoken = []; window.__gpsCb = null;
+class FakeCtx { constructor(){ this.state='running'; this.currentTime=0; this.destination={}; }
+  resume(){ return Promise.resolve(); }
+  createOscillator(){ return { frequency:{value:0}, type:'', connect(){}, start(){ __tones.push(this.frequency.value); }, stop(){} }; }
+  createGain(){ return { gain:{ setValueAtTime(){}, linearRampToValueAtTime(){} }, connect(){} }; }
+  createBuffer(){ return {}; } createBufferSource(){ return { connect(){}, start(){} }; } }
+window.AudioContext = FakeCtx;
+window.SpeechSynthesisUtterance = function(t){ this.text = t; };
+Object.defineProperty(window, 'speechSynthesis', { value: { speaking:false, speak(u){ if(u.text) __spoken.push(u.text); }, cancel(){}, pause(){}, resume(){} } });
+Object.defineProperty(navigator, 'geolocation', { value: { watchPosition(cb){ window.__gpsCb = cb; return 1; }, getCurrentPosition(){}, clearWatch(){} } });
+try { localStorage.clear(); } catch (e) {}
+<\/script>`;
+const xhr = new XMLHttpRequest(); xhr.open('GET', '../index.html', false); xhr.send();
+document.getElementById('app').srcdoc = xhr.responseText.replace('<head>', '<head>' + PRELUDE);
+
+const results = [];
+function section(name) { results.push(['§', name]); }
+function check(name, cond, info='') { results.push([name, !!cond, info]); }
+function note(text) { results.push(['i', text]); }
+
+window.onload = () => {
+  const w = document.getElementById('app').contentWindow;
+  const E = s => w.eval(s);
+  const $ = id => w.document.getElementById(id);
+  const time = () => $('disp-time').textContent;
+  const step = ms => { for (let t = 0; t < ms; t += 100) { w.__now += 100; E('tick()'); } };
+  const clearRec = () => { w.__tones.length = 0; w.__spoken.length = 0; };
+  const signalTones = () => w.__tones.filter(f => [660,550,440,880].includes(f));
+
+  try {
+    // ════════════════ TIMER ════════════════
+    section('Timer');
+    check('Start: Anzeige 5:00, Knopf "Start"', time()==='5:00' && $('btn-main').textContent==='Start');
+
+    clearRec(); E('App.handleMain()');
+    check('Warnsignal (660 Hz) sofort beim Start', w.__tones[0]===660, JSON.stringify(w.__tones));
+    check('Hauptknopf wird zu "Sync"', $('btn-main').textContent==='Sync');
+    clearRec(); step(59900);
+    check('Bei 4:00,1 noch kein Vorbereitungssignal', !w.__tones.includes(550) && time()==='4:01', time());
+    step(100);
+    check('Vorbereitungssignal genau bei 4:00', w.__tones.includes(550) && time()==='4:00', time());
+    clearRec(); step(180000);
+    check('1-Min-Signal (440 Hz) bei 1:00', w.__tones.includes(440) && time()==='1:00');
+    clearRec(); step(60000);
+    check('Startsignal (880 Hz) + "Start" bei 0:00', w.__tones.includes(880) && w.__spoken.includes('Start') && time()==='0:00');
+    check('Nach Start: "Rennen" gesperrt, -1/+1 gesperrt', $('btn-main').disabled && $('btn-main').textContent==='Rennen' && $('btn-minus1').disabled && $('btn-plus1').disabled);
+    step(30000);
+    check('Rennzeit läuft: -0:30 und unten +0:30', time()==='-0:30' && $('disp-dist').textContent==='+0:30', time()+' / '+$('disp-dist').textContent);
+    E('App.adjustTime(-60)');
+    check('-1 Min nach Start ändert nichts', time()==='-0:30');
+
+    E('resetTimer()'); E('App.handleMain()'); step(230000);
+    clearRec(); w.__now += 75000; E('tick()');
+    check('Bildschirm aus über Start: Signale nachgeholt', E('timer.postStart') && E('timer.fired.has(60)') && E('timer.fired.has(0)'));
+    check('Nachholen: nur EIN Startton, keine Ansagen-Flut', JSON.stringify(signalTones())==='[880]' && w.__spoken.join()==='Start', JSON.stringify(w.__tones)+' '+w.__spoken);
+
+    E('resetTimer()'); E('App.adjustTime(-60)');
+    check('Vor Start -1 Min → 4:00', time()==='4:00');
+    clearRec(); E('App.handleMain()');
+    check('Start bei 4:00 gibt Vorbereitungssignal', JSON.stringify(signalTones())==='[550]', JSON.stringify(w.__tones));
+
+    E('resetTimer()'); E('App.handleMain()'); step(50300);
+    clearRec(); E('App.handleMain()');
+    check('Sync (Timer zu spät): exakt 240,000 s übrig', E('remainingMs()')===240000 && time()==='4:00', E('remainingMs()'));
+    check('Sync löst verpasstes Vorbereitungssignal aus', w.__tones.includes(550));
+
+    E('resetTimer()'); E('App.handleMain()'); step(61000);
+    E('App.handleMain()');
+    check('Sync (Timer 1 s zu früh): 4:00 statt 3:00', E('remainingMs()')===240000, E('remainingMs()'));
+
+    step(210000); const before = E('remainingMs()'); E('App.handleMain()');
+    check('Sync bei 0:30 abgelehnt', E('remainingMs()')===before && E('timer.postStart')===false);
+
+    E('resetTimer()'); E('App.handleMain()'); step(70000);
+    E('App.adjustTime(60)');
+    check('+1 Min bei 3:50 → 4:50', time()==='4:50');
+    clearRec(); step(50000);
+    check('Vorbereitungssignal nach +1 Min erneut bei 4:00', w.__tones.includes(550) && time()==='4:00');
+
+    step(210000); E('App.adjustTime(-60)');
+    check('-1 Min bei 0:30 abgelehnt', time()==='0:30');
+
+    step(30000); w.__now += 3600000; E('tick()');
+    check('Nach 1 h: beendet, Knopf "Ende"', E('timer.state')==='done' && $('btn-main').textContent==='Ende');
+    check('Nach Ende: Tippen startet NICHT neu', (E('App.handleMain()'), E('timer.state'))==='done');
+
+    $('btn-reset').dispatchEvent(new w.PointerEvent('pointerdown', {bubbles:true}));
+    check('Reset-Knopf füllt sich beim Halten', $('btn-reset').classList.contains('holding'));
+    $('btn-reset').dispatchEvent(new w.PointerEvent('pointerup', {bubbles:true}));
+    check('Loslassen vor 0,8 s bricht Reset ab', !$('btn-reset').classList.contains('holding') && E('timer.state')==='done');
+    E('resetTimer()');
+    check('Reset: wieder 5:00 / Start', time()==='5:00' && $('btn-main').textContent==='Start');
+
+    // ════════════════ GPS ════════════════
+    // Lokales Raster um einen Punkt in der Kieler Förde; Linie West–Ost
+    // bei y = 0, Pin bei x = -50 (links), Boat bei x = +50 (rechts).
+    // Das Boot kommt von Süden (y < 0) = Vorstart-Seite.
+    const LAT0 = 54.35, LNG0 = 10.15;
+    const MPL = 6371000 * Math.PI / 180, MPLNG = MPL * Math.cos(LAT0 * Math.PI / 180);
+    const geo = (x, y) => ({ lat: LAT0 + y / MPL, lng: LNG0 + x / MPLNG });
+    const loc = p => ({ x: (p.lng - LNG0) * MPLNG, y: (p.lat - LAT0) * MPL });
+    let seed = 12345;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed + 0.5) / 2147483648; };
+    const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+
+    // Alte Glättung (vorherige Version) zum Vergleich
+    const old = { hist: [], last: null };
+    const oldReset = () => { old.hist = []; old.last = null; };
+    const oldSmooth = p => {
+      if (!old.last || Math.hypot(p.x - old.last.x, p.y - old.last.y) > 3) { old.hist = [p]; old.last = p; return p; }
+      old.hist.push(p); if (old.hist.length > 4) old.hist.shift();
+      old.last = { x: old.hist.reduce((s, q) => s + q.x, 0) / old.hist.length,
+                   y: old.hist.reduce((s, q) => s + q.y, 0) / old.hist.length };
+      return old.last;
+    };
+
+    const kfReset = () => { E('kf.ax = null; kf.ay = null; kf.t = null; kf.origin = null; kf.rejects = 0'); oldReset(); };
+    // Eine GPS-Meldung: wahre Position (x,y) + Rauschen
+    function fix(x, y, o = {}) {
+      w.__now += o.dt ?? 1000;
+      const nx = x + (o.noise ?? 3) * gauss(), ny = y + (o.noise ?? 3) * gauss();
+      const g = geo(nx, ny);
+      w.__gpsCb({ coords: { latitude: g.lat, longitude: g.lng, accuracy: o.acc ?? 5,
+                            speed: o.speed ?? null, heading: o.heading ?? null }, timestamp: w.__now });
+      return oldSmooth({ x: nx, y: ny });
+    }
+    const est = () => { const e = E('estimateAt(Date.now())'); return { ...loc(e), sigma: e.sigma }; };
+    const rms = a => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
+    const f1 = v => v.toFixed(1);
+
+    section('GPS-Filter');
+
+    // 1 Stillstand
+    kfReset(); let eN = [], eO = [];
+    for (let i = 0; i < 60; i++) {
+      const o = fix(0, -30, { speed: 0.05 + 0.05 * rnd(), heading: -1 });
+      if (i >= 20) { const e = est(); eN.push(Math.hypot(e.x, e.y + 30)); eO.push(Math.hypot(o.x, o.y + 30)); }
+    }
+    check('Stillstand, GPS ±3 m: Anzeige ruhig (Fehler < 1,5 m)', rms(eN) < 1.5, `neu ${f1(rms(eN))} m`);
+    note(`   Stillstand – mittlerer Fehler: alt ${f1(rms(eO))} m → neu ${f1(rms(eN))} m`);
+
+    // 2 Langsame Fahrt mit Doppler-Geschwindigkeit (1 m/s ≈ 2 kn)
+    kfReset(); eN = []; eO = []; let ocsShown = null;
+    for (let i = 0; i <= 64; i++) {
+      const ty = -60 + i;
+      const o = fix(0, ty, { speed: 1 + 0.1 * gauss(), heading: 0 + 3 * gauss() });
+      const e = est();
+      if (i >= 10) { eN.push(e.y - ty); eO.push(o.y - ty); }
+    }
+    const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+    check('Fahrt 1 m/s mit Doppler: kein Hinterherhinken (< 0,5 m)', Math.abs(mean(eN)) < 0.5, `Versatz ${f1(mean(eN))} m`);
+    note(`   Fahrt 2 kn – Hinterherhinken: alt ${f1(-mean(eO))} m → neu ${f1(-mean(eN))} m`);
+    note(`   Fahrt 2 kn – Zappeln (mittl. Fehler): alt ${f1(rms(eO))} m → neu ${f1(rms(eN))} m`);
+
+    // 3 Fahrt ohne Doppler-Daten
+    kfReset(); eN = [];
+    for (let i = 0; i <= 64; i++) { const ty = -60 + i; fix(0, ty); if (i >= 15) eN.push(est().y - ty); }
+    check('Fahrt 1 m/s ohne Doppler: Versatz < 1 m', Math.abs(mean(eN)) < 1, `Versatz ${f1(mean(eN))} m`);
+
+    // 4 Einzelner Ausreißer
+    kfReset();
+    for (let i = 0; i < 30; i++) fix(0, -30, { speed: 0, heading: -1 });
+    const b4 = est(); fix(25, -30, { noise: 0, speed: 0, heading: -1 }); const a4 = est();
+    check('Einzelner 25-m-Ausreißer wird ignoriert', Math.hypot(a4.x - b4.x, a4.y - b4.y) < 1, `Sprung ${f1(Math.hypot(a4.x - b4.x, a4.y - b4.y))} m`);
+
+    // 5 Echter Sprung (z. B. nach GPS-Aussetzer)
+    for (let i = 0; i < 4; i++) fix(40, -30, { speed: 0, heading: -1 });
+    const a5 = est();
+    check('Echter Sprung: Filter folgt nach 3–4 Meldungen', Math.hypot(a5.x - 40, a5.y + 30) < 5, `Abstand ${f1(Math.hypot(a5.x - 40, a5.y + 30))} m`);
+
+    // 6 Wende bei 2 m/s
+    kfReset(); let maxErr = 0, x = 0, y = -60, hd = 0;
+    for (let i = 0; i < 40; i++) {
+      if (i >= 20 && i < 23) hd += 30;                  // 90°-Wende in 3 s
+      x += 2 * Math.sin(hd * Math.PI / 180); y += 2 * Math.cos(hd * Math.PI / 180);
+      fix(x, y, { speed: 2 + 0.1 * gauss(), heading: hd });
+      if (i >= 5) { const e = est(); maxErr = Math.max(maxErr, Math.hypot(e.x - x, e.y - y)); }
+    }
+    check('Wende bei 4 kn: Fehler bleibt < 4 m', maxErr < 4, `max ${f1(maxErr)} m`);
+
+    section('Linie & Anzeige');
+
+    // 7 Linienenden setzen (kurz verweilen, dann vorbeifahren)
+    kfReset();
+    for (let i = 0; i < 12; i++) fix(-50, 0, { speed: 0.1, heading: -1 });
+    E('App.pingPoint("pin")');
+    const pin = loc(E('gps.ptPin'));
+    check('Pin nach 12 s Verweilen: Fehler < 1,5 m', Math.hypot(pin.x + 50, pin.y) < 1.5, `Fehler ${f1(Math.hypot(pin.x + 50, pin.y))} m`);
+    check('Pin-Knopf zeigt Genauigkeit', /gesetzt ±\d+ m/.test($('coords-pin').textContent), $('coords-pin').textContent);
+    // Zum Boat-Ende fahren (2 m/s ostwärts) und im Vorbeifahren tippen
+    for (let xx = -48; xx <= 50; xx += 2) fix(xx, 0, { speed: 2, heading: 90 });
+    E('App.pingPoint("boat")');
+    const boat = loc(E('gps.ptBoat'));
+    check('Boat im Vorbeifahren (4 kn): Fehler < 2,5 m', Math.hypot(boat.x - 50, boat.y) < 2.5, `Fehler ${f1(Math.hypot(boat.x - 50, boat.y))} m`);
+
+    // 8 Anzeige vor der Linie
+    kfReset();
+    for (let i = 0; i < 20; i++) fix(0, -30, { speed: 0, heading: -1 });
+    E('renderDist()');
+    const d8 = parseInt($('disp-dist').textContent, 10);
+    check('30 m vor der Linie: Anzeige ≈ -30', Math.abs(d8 + 30) <= 2, $('disp-dist').textContent);
+    check('Einheit zeigt Genauigkeit "m ±…"', /^m ±\d+$/.test($('disp-unit').textContent), $('disp-unit').textContent);
+
+    // 9 Anfahrt bis über die Linie: OCS wird rot
+    let ocs = null;
+    for (let i = 0; i <= 34; i++) {
+      fix(0, -30 + i, { speed: 1, heading: 0 });
+      E('renderDist()');
+      if (ocs === null && $('disp-dist').classList.contains('ocs')) ocs = -30 + i;
+    }
+    check('Frühstart: rot spätestens 2 m nach Überqueren', ocs !== null && ocs <= 2, `rot ab ${ocs} m`);
+
+    // 10 Seitlich außerhalb
+    kfReset();
+    for (let i = 0; i < 15; i++) fix(-80, -10, { speed: 0, heading: -1 });
+    E('renderDist()');
+    check('Außerhalb der Linie: Hinweis "jenseits Pin"', $('disp-unit').textContent.includes('jenseits Pin'), $('disp-unit').textContent);
+
+    // 11 GPS veraltet
+    w.__now += 6000; E('renderDist()');
+    check('Kein GPS seit 6 s: Zahl grau + Warnung', $('disp-dist').classList.contains('weak') && $('gps-warning').classList.contains('visible'));
+
+    // 12 Schlechter Empfang
+    kfReset();
+    for (let i = 0; i < 5; i++) fix(0, -30, { acc: 40, noise: 15 });
+    E('renderDist()');
+    check('Schlechter Empfang (±40 m): Zahl grau', $('disp-dist').classList.contains('weak'), $('disp-unit').textContent);
+
+    // 13 Geometrie
+    const g = (px, py) => E(`lineGeometry(${JSON.stringify(geo(px, py))}, gps.ptPin, gps.ptBoat)`);
+    E(`gps.ptPin = ${JSON.stringify({ ...geo(-50, 0), sigma: 0 })}; gps.ptBoat = ${JSON.stringify({ ...geo(50, 0), sigma: 0 })}`);
+    check('Geometrie: 20 m vor der Linie = -20', Math.abs(g(10, -20).dist + 20) < 0.01, g(10, -20).dist);
+    check('Geometrie: 5 m drüber = +5', Math.abs(g(-10, 5).dist - 5) < 0.01, g(-10, 5).dist);
+    check('Geometrie: Position entlang der Linie', Math.abs(g(0, -5).along - 0.5) < 0.001 && g(-60, 0).along < 0 && g(60, 0).along > 1);
+  } catch (e) { check('AUSNAHME: ' + e, false, e.stack); }
+
+  const tests = results.filter(r => typeof r[1] === 'boolean');
+  const ok = tests.filter(r => r[1]).length;
+  document.getElementById('out').innerHTML =
+    `<b>${ok}/${tests.length} Tests bestanden</b>` +
+    results.map(([n, c, i]) =>
+      n === '§' ? `<h3>${c}</h3>` :
+      n === 'i' ? `<div class="info">${c}</div>` :
+      `<div class="${c ? 'ok' : 'bad'}">${c ? '✔' : '✘'} ${n}${c ? '' : ' — ' + i}</div>`).join('');
+  document.title = `${ok}/${tests.length}`;
+};
+</script>
+</body></html>
