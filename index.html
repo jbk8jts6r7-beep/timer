@@ -317,7 +317,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
-  <div id="version">04.12. 22:50</div>
+  <div id="version">04.12. 22:51</div>
 </div>
 
 <script>
@@ -955,7 +955,7 @@ function renderView() {
   dom.course.hidden = !showCourse;
   dom.topLabel.textContent  = showCourse ? 'COG' : 'TMR';
   dom.distLabel.textContent = gps.race ? 'SOG' : 'DTL';
-  dom.btnView.textContent   = gps.race ? 'Start' : 'Race';   // Ziel des Knopfs
+  dom.btnView.textContent   = gps.race ? 'Linie' : 'Race';   // Ziel des Knopfs
 }
 
 // Race-Ansicht: Kurs über Grund oben, Fahrt über Grund (Knoten) unten

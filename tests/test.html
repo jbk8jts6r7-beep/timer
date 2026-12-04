@@ -274,7 +274,7 @@ async function runTests() {
     check('Vor dem Start: Zeit und Linienabstand, Knopf "Race"', view()==='TMR/DTL/Race' && !$('disp-time').hidden && $('disp-course').hidden, view());
     $('btn-view').click();
     drive(3.0867, 45);
-    check('Race: Kurs 045 oben, Fahrt 6.0 mit Punkt unten', view()==='COG/SOG/Start' && cog()==='045' && num()==='6.0', view()+' '+cog()+' '+num());
+    check('Race: Kurs 045 oben, Fahrt 6.0 mit Punkt unten', view()==='COG/SOG/Linie' && cog()==='045' && num()==='6.0', view()+' '+cog()+' '+num());
     check('Race: keine Einheiten', $('disp-unit').textContent==='', $('disp-unit').textContent);
     drive(2, 359.8);
     check('Kurs 359,8° wird als 000 angezeigt', cog()==='000', cog());
@@ -295,7 +295,7 @@ async function runTests() {
     $('block-dist').click();
     check('Antippen unten schaltet nicht mehr um', $('dist-label').textContent==='DTL');
     E('App.handleMain()'); w.__now += 301000; E('tick()');
-    check('Beim Startsignal automatisch Race', view()==='COG/SOG/Start', view());
+    check('Beim Startsignal automatisch Race', view()==='COG/SOG/Linie', view());
     $('btn-view').click(); w.__now += 1000; E('tick(); renderDist()');
     check('Frühstart: zurück zur Linie bleibt bestehen', view()==='TMR/DTL/Race', view());
     $('btn-view').click(); E('resetTimer()');
