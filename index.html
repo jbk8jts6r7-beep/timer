@@ -133,6 +133,15 @@
     /* Über den großen Zahlen liegen, sonst fangen diese den Tipp ab */
     #btn-view, #btn-theme { z-index: 2; }
 
+    /* Lift-/Header-Balken: Mittellinie, Lift wächst nach oben, Header nach unten */
+    #shift-bar { position: absolute; left: 6px; top: 36px; bottom: 12px; width: 10px; pointer-events: none; }
+    #shift-bar[hidden] { display: none; }
+    #shift-bar::after { content: ''; position: absolute; left: -2px; right: -6px; top: 50%; height: 2px; margin-top: -1px; background: var(--text); }
+    #shift-fill { position: absolute; left: 0; right: 0; height: 0; }
+    #shift-fill.lift   { bottom: 50%; background: #007a30; }
+    #shift-fill.header { top: 50%;    background: #cc0000; }
+    body.night #shift-fill.lift { background: #00ee77; }
+
     .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
     .sdot {
       width: 10px; height: 10px; border-radius: 50%;
@@ -285,6 +294,7 @@
   <div class="dots" id="signal-dots" role="img" aria-label="Signale: 0 von 4"></div>
   <div class="big-num" id="disp-time" role="timer" aria-label="Zeit">5:00</div>
   <div class="big-num" id="disp-course" aria-label="Kurs über Grund" hidden>---</div>
+  <div id="shift-bar" role="img" hidden><i id="shift-fill"></i></div>
 </div>
 
 <div id="phase-stripe"></div>
@@ -411,6 +421,8 @@ const dom = {
   topLabel:   document.getElementById('top-label'),
   course:     document.getElementById('disp-course'),
   btnView:    document.getElementById('btn-view'),
+  shiftBar:   document.getElementById('shift-bar'),
+  shiftFill:  document.getElementById('shift-fill'),
   unit:       document.getElementById('disp-unit'),
   stripe:     document.getElementById('phase-stripe'),
   flash:      document.getElementById('flash'),
@@ -737,6 +749,21 @@ const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
 const MS_TO_KN      = 3600 / 1852;
 const MIN_COURSE_KN = 1;      // darunter ist der GPS-Kurs nur Rauschen
 const PEEK_MS       = 5000;   // so lange zeigt Antippen die Zeit statt des Kurses
+// Wendenerkennung und Lift/Header
+const TURN_MIN      = 70;     // °: so weit dreht eine Wende mindestens ...
+const TURN_MAX      = 110;    // °: ... und höchstens
+const TURN_MAX_S    = 12;     // s: so schnell muss die Drehung sein
+const SPEED_DROP    = 0.30;   // dabei sinkt die Fahrt um mindestens 30 %
+const TACK_MIN_KN   = 2;      // Fahrt vor der Wende und für die Anzeige
+const STEADY_S      = 3;      // s: Fenster für "ruhiger Kurs" ...
+const STEADY_SPREAD = 40;     // °: ... mit höchstens dieser Schwankung
+const BEFORE_SPREAD = 15;     // °: strenger für den Kurs VOR der Wende
+const SPEED_AVG     = 3;      // Fahrt über so viele Meldungen mitteln
+const BAR_AVG_S     = 5;      // s: Kurs für den Balken mitteln
+const SETTLE_S      = 10;     // s warten nach der Wende
+const MEASURE_S     = 5;      // s Kurs mitteln = Referenz
+const SHIFT_MIN     = 5;      // °: darunter nur Mittellinie
+const SHIFT_MAX     = 25;     // °: voller Ausschlag, darüber ausgeblendet
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
@@ -865,11 +892,143 @@ function estimateAt(nowMs) {
            course: (Math.atan2(kf.ax.v, kf.ay.v) * 180 / Math.PI + 360) % 360 };  // rechtweisend
 }
 
+// ═══════════════════════════════════════════════════════════
+// WENDE → REFERENZKURS → LIFT / HEADER
+// Wende = schnelle Drehung mit Fahrtverlust. Danach warten, Kurs mitteln.
+// Rechtsherum gedreht = jetzt Backbordbug, linksherum = Steuerbordbug.
+// ═══════════════════════════════════════════════════════════
+
+const tack = { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null };
+
+function tackReset() {
+  Object.assign(tack, { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null });
+}
+
+// Kleinster Winkel von b nach a, (-180, 180], positiv = rechtsherum
+function angleDiff(a, b) {
+  const d = ((a - b) % 360 + 360) % 360;
+  return d > 180 ? d - 360 : d;
+}
+
+function meanCourse(list) {
+  let x = 0, y = 0;
+  list.forEach(s => { x += Math.sin(s.c * Math.PI / 180); y += Math.cos(s.c * Math.PI / 180); });
+  return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
+}
+
+// Ruhiges Fenster, das mit samples[end] endet (oder null)
+function steadyWindow(end, spread) {
+  const list = tack.samples;
+  const from = list[end].t - (STEADY_S - 1) * 1000;
+  const win = list.slice(0, end + 1).filter(s => s.t >= from - 200);
+  if (win.length < STEADY_S) return null;
+  const mean = meanCourse(win);
+  const off = win.map(s => angleDiff(s.c, mean));
+  if (Math.max(...off) - Math.min(...off) > spread) return null;
+  return { course: mean, kn: win.reduce((a, s) => a + s.kn, 0) / win.length, start: win[0].t };
+}
+
+function findTurn() {
+  const list = tack.samples, now = steadyWindow(list.length - 1, STEADY_SPREAD);
+  if (!now) return null;
+  for (let i = list.length - 2; i >= 0; i--) {
+    if (list[i].t >= now.start) continue;
+    if (now.start - list[i].t > TURN_MAX_S * 1000) break;
+    const before = steadyWindow(i, BEFORE_SPREAD);
+    if (!before || before.kn <= TACK_MIN_KN) continue;
+    const turn = angleDiff(now.course, before.course);
+    if (Math.abs(turn) < TURN_MIN) continue;
+    // gemittelt, damit ein einzelner Ausreißer nicht als Fahrtverlust zählt
+    let slowest = Infinity;
+    for (let j = i + 1; j < list.length; j++) {
+      const part = list.slice(Math.max(0, j - SPEED_AVG + 1), j + 1);
+      slowest = Math.min(slowest, part.reduce((a, s) => a + s.kn, 0) / part.length);
+    }
+    if (slowest <= (1 - SPEED_DROP) * before.kn) return { before: before.course, turn };
+  }
+  return null;
+}
+
+// Richtung "nach oben": senkrecht zur Startlinie (Pin links, Boat rechts)
+function upwindBearing() {
+  const pin = gps.ptPin, boat = gps.ptBoat;
+  if (!pin || !boat) return null;
+  const x = (boat.lng - pin.lng) * Math.cos(pin.lat * Math.PI / 180), y = boat.lat - pin.lat;
+  if (Math.hypot(x, y) * M_PER_DEG_LAT < MIN_LINE_M) return null;
+  return Math.atan2(x, y) * 180 / Math.PI - 90;
+}
+
+// Mit Linie: Kurs vorher UND nachher muss nach oben zeigen, der Bug folgt
+// aus der Seite. Ohne Linie bleibt nur die Drehrichtung.
+function tackSide(before, after, turn) {
+  const up = upwindBearing();
+  if (up === null) return turn > 0 ? 'port' : 'stbd';
+  if (Math.abs(angleDiff(before, up)) >= 90 || Math.abs(angleDiff(after, up)) >= 90) return null;
+  return angleDiff(after, up) > 0 ? 'port' : 'stbd';
+}
+
+function barCourse(fallback, now) {
+  const list = tack.recent.filter(s => s.t > now - BAR_AVG_S * 1000);
+  return list.length ? meanCourse(list) : fallback;
+}
+
+function tackAddSample(t, course, kn) {
+  // Lücke im GPS: nichts aus alten und neuen Daten zusammensetzen
+  if (tack.lastT !== null && t - tack.lastT > STALE_MS) { tack.samples = []; tack.pending = null; }
+  tack.lastT = t;
+
+  const p = tack.pending;
+  if (p && t > p.at + (SETTLE_S + MEASURE_S) * 1000) {
+    tack.pending = null;
+    if (p.measured.length) {
+      const ref = meanCourse(p.measured);
+      const turn = angleDiff(ref, p.before);
+      // Erst jetzt steht der neue Kurs fest: war es insgesamt wirklich eine Wende?
+      if (Math.abs(turn) >= TURN_MIN && Math.abs(turn) <= TURN_MAX) {
+        const side = tackSide(p.before, ref, turn);
+        if (side) { tack.ref = ref; tack.side = side; }
+      }
+    }
+  }
+
+  tack.recent = tack.recent.filter(s => s.t > t - BAR_AVG_S * 1000);
+  if (kn >= MIN_COURSE_KN) tack.recent.push({ t, c: course });
+
+  // Bei Fahrt unter 1 kn ist der Kurs nur Rauschen; die Fahrt zählt trotzdem
+  const slow = kn < MIN_COURSE_KN;
+  const last = tack.samples[tack.samples.length - 1];
+  if (slow && !last) return;
+  tack.samples.push({ t, c: slow ? last.c : course, kn });
+  while (tack.samples[0].t < t - (TURN_MAX_S + 2 * STEADY_S) * 1000) tack.samples.shift();
+
+  if (tack.pending && !slow && t >= tack.pending.at + SETTLE_S * 1000) tack.pending.measured.push({ c: course });
+
+  const found = findTurn();
+  if (found) {
+    tack.pending = { at: t, before: found.before, measured: [] };
+    tack.ref = tack.side = null;
+    tack.samples = [];
+  }
+}
+
+// Positiv = Lift, negativ = Header, null = keine Referenz
+function liftDegrees(course) {
+  if (tack.ref === null) return null;
+  const d = angleDiff(course, tack.ref);
+  return tack.side === 'port' ? -d : d;
+}
+
 // Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend.
 function startGpsWatch() {
   if (!navigator.geolocation || gps.watchId !== null) return;
   gps.watchId = navigator.geolocation.watchPosition(
-    pos => { gps.error = null; kfAddFix(pos); renderDist(); },
+    pos => {
+      gps.error = null;
+      kfAddFix(pos);
+      const est = estimateAt(pos.timestamp || Date.now());
+      if (est) tackAddSample(pos.timestamp || Date.now(), est.course, est.speed * MS_TO_KN);
+      renderDist();
+    },
     err => { if (err.code !== 3) { gps.error = err; setStatus(gpsErrorMessage(err)); renderDist(); } },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
@@ -959,6 +1118,7 @@ function renderView() {
   dom.topLabel.textContent  = showCourse ? 'COG' : 'TMR';
   dom.distLabel.textContent = gps.race ? 'SOG' : 'DTL';
   dom.btnView.textContent   = gps.race ? 'Linie' : 'Race';   // Ziel des Knopfs
+  if (!showCourse) dom.shiftBar.hidden = true;
 }
 
 // Race-Ansicht: Kurs über Grund oben, Fahrt über Grund (Knoten) unten
@@ -969,6 +1129,17 @@ function renderRace(est, stale) {
   dom.dist.textContent = est ? kn.toFixed(1) : '--';
   dom.unit.textContent = '';
   setDistCls(est && stale ? 'weak' : '');
+  renderShift(!dom.course.hidden && est && !stale && kn >= TACK_MIN_KN ? liftDegrees(barCourse(est.course, Date.now())) : null);
+}
+
+function renderShift(deg) {
+  const n = deg === null ? null : Math.round(deg);
+  dom.shiftBar.hidden = n === null || Math.abs(n) > SHIFT_MAX;
+  if (dom.shiftBar.hidden) return;
+  const small = Math.abs(n) < SHIFT_MIN;
+  dom.shiftFill.className = small ? '' : n > 0 ? 'lift' : 'header';
+  dom.shiftFill.style.height = small ? '0' : (Math.abs(n) / SHIFT_MAX * 50) + '%';
+  dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher' : (n > 0 ? 'Lift ' : 'Header ') + Math.abs(n) + ' Grad');
 }
 
 function setRace(on) {
@@ -1180,6 +1351,7 @@ function resetTimer() {
   timer.postStart = false;
   gps.race        = false;
   gps.peekUntil   = 0;
+  tackReset();
   timer.fired.clear();
   SEQUENCE.forEach(ph => markDot(ph, false));
   setStripe(null);
@@ -1217,6 +1389,13 @@ setupHold(dom.btnReset,
 setupHold(document.getElementById('btn-clear'),
   clearLine,
   () => setStatus('Zum Löschen der Linie gedrückt halten'));
+
+// Kurs gedrückt halten löscht die Referenz (z. B. an der Leetonne)
+let courseHeld = false;
+setupHold(dom.course,
+  () => { courseHeld = true; tackReset(); renderDist(); setStatus('Dreher-Referenz gelöscht'); playTone(440, 0.15, 0.5); },
+  e => { if (courseHeld) { e.stopPropagation(); courseHeld = false; } });
+dom.course.addEventListener('pointerdown', () => { courseHeld = false; });
 
 // ═══════════════════════════════════════════════════════════
 // PUBLIC API

@@ -324,6 +324,119 @@ async function runTests() {
     $('pwa-banner').classList.remove('visible'); E('setRace(false)');
     check('Knöpfe oben sind überall antippbar (nichts liegt darüber)', !covered.length, covered.length + ' Fälle: ' + covered.slice(0,4).join(', '));
 
+    // ════════════════ WENDE UND REFERENZ ════════════════
+    section('Wende und Referenz');
+    let tt = 0;
+    const reset0 = () => E('tackReset(); gps.ptPin=null; gps.ptBoat=null');
+    const leg = (c, kn, sec) => { for (let i = 0; i < sec; i++) E(`tackAddSample(${tt += 1000}, ${c}, ${kn})`); };
+    const turn = (a, b, kn = 3) => { leg(a,5,20); leg((a + E(`angleDiff(${b},${a})`)/2 + 360) % 360, kn, 4); leg(b,kn,4); leg(b,5,20); };
+    const ref = () => E('tack.ref'), side = () => E('tack.side');
+    const near = (v, x) => v !== null && Math.abs(E(`angleDiff(${v},${x})`)) <= 1;
+    reset0(); turn(315,45);
+    check('Wende rechtsherum: Backbord, Referenz 045', near(ref(),45) && side()==='port', ref()+' '+side());
+    check('Backbord: Kurs kleiner = Lift', Math.round(E('liftDegrees(35)'))===10 && Math.round(E('liftDegrees(55)'))===-10);
+    reset0(); turn(45,315);
+    check('Wende linksherum: Steuerbord, Referenz 315', near(ref(),315) && side()==='stbd', ref()+' '+side());
+    check('Steuerbord: Kurs größer = Lift', Math.round(E('liftDegrees(325)'))===10);
+    reset0(); turn(350,80);
+    check('Wende über Nord', near(ref(),80), ref());
+    reset0(); turn(315,45,5);
+    check('Ohne Fahrtverlust keine Wende', ref()===null, ref());
+    reset0(); leg(315,5,20); for (let i=1;i<=40;i++) leg((315+i*90/40)%360, i<20?5:3, 1); leg(45,3,20);
+    check('Langsame Drehung (40 s) ist keine Wende', ref()===null, ref());
+    reset0(); turn(0,40);
+    check('40° ist keine Wende', ref()===null, ref());
+    reset0(); turn(0,150);
+    check('150° ist keine Wende', ref()===null, ref());
+    reset0(); leg(315,5,20); for (let i=1;i<=10;i++) leg((315+i*15)%360, 3, 1); leg(105,5,25);
+    check('150° gleichmäßig gedreht ist keine Wende', ref()===null, ref());
+    reset0(); leg(315,5,20); leg(0,3,3); leg(45,3,8);
+    check('Kurz nach der Wende noch keine Referenz', ref()===null, ref());
+    reset0(); turn(315,45); leg(0,3,4); leg(315,3,4);
+    check('Neue Wende verwirft die alte Referenz sofort', ref()===null, ref());
+    leg(315,5,20);
+    check('… und misst neu', near(ref(),315) && side()==='stbd', ref());
+    reset0(); leg(315,5,20); leg(0,3,4); leg(45,5,4); leg(0,3,4); leg(315,5,25);
+    check('Zweite Wende während des Wartens: nur die neue zählt', ref()===null || near(ref(),315), ref());
+    reset0(); leg(315,5,20); tt += 20000; leg(45,3,30);
+    check('GPS-Lücke setzt keine Wende zusammen', ref()===null, ref());
+    reset0(); leg(315,5,20); leg(0,3,4); leg(45,3,5); reset0(); leg(45,5,30);
+    check('Reset während des Wartens: keine Referenz', ref()===null, ref());
+    reset0(); leg(315,5,20); leg(0,3,4); leg(45,3,4); leg(45,5,6); leg(200,0.4,2); leg(45,5,12);
+    check('Kurs bei Stillstand verfälscht die Referenz nicht', near(ref(),45), ref());
+    E('resetTimer()'); turn(315,45); E('resetTimer()');
+    check('Timer-Reset löscht die Referenz', ref()===null);
+    kfReset(); reset0();
+    const sail = (hdg, v, sec) => { const r = hdg*Math.PI/180; for (let i=0;i<sec;i++) { px += v*Math.sin(r); py += v*Math.cos(r); fix(px, py, { speed: v, heading: hdg, noise: 1 }); } };
+    let px = 0, py = -200;
+    sail(315,2.6,20); sail(0,1.2,4); sail(45,1.4,4); sail(45,2.6,20);
+    check('Simuliertes GPS: Wende erkannt', ref() !== null && Math.abs(E(`angleDiff(${ref()},45)`)) < 6 && side()==='port', ref()+' '+side());
+
+    // Startlinie West–Ost: "oben" ist Nord
+    const line = () => E(`gps.ptPin=${JSON.stringify(geo(-50,0))}; gps.ptBoat=${JSON.stringify(geo(50,0))}`);
+    reset0(); line(); turn(145,45);
+    check('Mit Linie: Leetonne (vom Vorwind) ist keine Wende', ref()===null, ref()+' '+side());
+    reset0(); line(); turn(315,45);
+    check('Mit Linie: Wende nach Backbord', near(ref(),45) && side()==='port', ref()+' '+side());
+    reset0(); line(); turn(45,315);
+    check('Mit Linie: Wende nach Steuerbord', near(ref(),315) && side()==='stbd', ref()+' '+side());
+    reset0(); line(); turn(135,225);
+    check('Mit Linie: Halse auf dem Vorwind zählt nicht', ref()===null, ref());
+    reset0(); line(); E('[gps.ptPin, gps.ptBoat] = [gps.ptBoat, gps.ptPin]'); turn(135,225);
+    check('"Oben" folgt Pin und Boat', near(ref(),225) && side()==='port', ref()+' '+side());
+    reset0(); leg(315,5,20); [5,3,5,5,5,5,5].forEach(v => leg(0,v,1)); leg(45,5,20);
+    check('Einzelner Fahrt-Ausreißer ist kein Fahrtverlust', ref()===null, ref());
+
+    // Balkenkurs über 5 s gemittelt
+    reset0(); E('tack.ref=45; tack.side="port"');
+    [35,55,35,55,45].forEach(c => E(`tackAddSample(Date.now()-${0}, ${c}, 5)`) || (w.__now += 1000));
+    check('Balkenkurs ist über 5 s gemittelt', Math.abs(E('barCourse(80, Date.now()-1000)') - 45) < 1.5, E('barCourse(80, Date.now()-1000)'));
+
+    // Langes Drücken auf den Kurs löscht die Referenz
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    const pd = (el, type) => el.dispatchEvent(new w.PointerEvent(type, { button: 0, bubbles: true }));
+    E('resetTimer(); setRace(true); tack.ref=45; tack.side="port"');
+    pd($('disp-course'),'pointerdown'); pd($('disp-course'),'pointerup'); $('disp-course').click();
+    check('Kurz tippen: Zeit, Referenz bleibt', ref()===45 && !$('disp-time').hidden);
+    E('setRace(true)');
+    pd($('disp-course'),'pointerdown'); await nap(950); pd($('disp-course'),'pointerup'); $('disp-course').click();
+    check('Kurs gedrückt halten löscht die Referenz', ref()===null && !$('disp-course').hidden, ref());
+
+    // ════════════════ BALKEN ════════════════
+    section('Lift-/Header-Balken');
+    const bar = () => $('shift-bar'), fill = () => $('shift-fill');
+    const show = (course, kn = 5) => { const v = kn/1.9438, r = course*Math.PI/180;
+      E(`tackReset(); kfReset({x:0,y:0}, 2, {vx:${v*Math.sin(r)}, vy:${v*Math.cos(r)}}, Date.now()); kf.origin={lat:54,lng:10,mPerDegLng:65000}; tack.ref=45; tack.side='port'; setRace(true)`); };
+    const rect = el => el.getBoundingClientRect(), mid = () => rect(bar()).top + rect(bar()).height/2;
+    show(35);
+    check('Lift 10°: grün nach oben', !bar().hidden && fill().className==='lift' && Math.abs(rect(fill()).bottom - mid()) < 2, fill().className);
+    check('Lift 10°: 40 % der halben Höhe', Math.abs(rect(fill()).height / (rect(bar()).height/2) - 0.4) < 0.03);
+    check('Balken beschriftet', bar().getAttribute('aria-label')==='Lift 10 Grad', bar().getAttribute('aria-label'));
+    show(55);
+    check('Header 10°: rot nach unten', fill().className==='header' && Math.abs(rect(fill()).top - mid()) < 2, fill().className);
+    show(41);
+    check('4°: nur Mittellinie', !bar().hidden && rect(fill()).height === 0);
+    show(19);
+    check('26°: ausgeblendet', bar().hidden);
+    show(35, 1.5);
+    check('Unter 2 kn: ausgeblendet', bar().hidden);
+    show(35); w.__now += 6000; E('renderDist()');
+    check('GPS veraltet: ausgeblendet', bar().hidden);
+    show(35); E('tack.ref=null; renderDist()');
+    check('Ohne Referenz: ausgeblendet', bar().hidden);
+    show(35); $('disp-course').click();
+    check('Zeit-Einblendung: ausgeblendet', bar().hidden);
+    show(35); E('setRace(false)');
+    check('Start-Ansicht: ausgeblendet', bar().hidden);
+    for (const [fw, fh] of [['320px','568px'], ['844px','390px']]) {
+      const f = document.getElementById('app'); f.style.width = fw; f.style.height = fh; show(35);
+      const range = w.document.createRange(); range.selectNodeContents($('disp-course'));
+      const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      check(`${fw}×${fh}: Balken verdeckt weder Ziffern noch Beschriftung`, rect(bar()).height > 40 && !hits(rect(bar()), range.getBoundingClientRect()) && !hits(rect(bar()), rect($('top-label'))), JSON.stringify([rect(bar()), range.getBoundingClientRect()]));
+      f.style.width = ''; f.style.height = '';
+    }
+    E('resetTimer()');
+
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');
     const d = w.document, sleep = ms => new Promise(r => setTimeout(r, ms));
