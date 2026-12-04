@@ -76,7 +76,8 @@ async function runTests() {
     check('Startsignal (880 Hz) + "Start" bei 0:00', w.__tones.includes(880) && w.__spoken.includes('Start') && time()==='0:00');
     check('Nach Start: "Rennen" gesperrt, -1/+1 gesperrt', $('btn-main').disabled && $('btn-main').textContent==='Rennen' && $('btn-minus1').disabled && $('btn-plus1').disabled);
     step(30000);
-    check('Rennzeit läuft: -0:30 und unten +0:30', time()==='-0:30' && $('disp-dist').textContent==='+0:30', time()+' / '+$('disp-dist').textContent);
+    E('renderDist()');
+    check('Rennzeit läuft oben, unten Fahrt in Knoten', time()==='-0:30' && $('dist-label').textContent==='SOG' && /kn/.test($('disp-unit').textContent), time()+' / '+$('disp-unit').textContent);
     E('App.adjustTime(-60)');
     check('-1 Min nach Start ändert nichts', time()==='-0:30');
 
@@ -263,6 +264,32 @@ async function runTests() {
     check('Geometrie: 20 m vor der Linie = -20', Math.abs(g(10, -20).dist + 20) < 0.01, g(10, -20).dist);
     check('Geometrie: 5 m drüber = +5', Math.abs(g(-10, 5).dist - 5) < 0.01, g(-10, 5).dist);
     check('Geometrie: Position entlang der Linie', Math.abs(g(0, -5).along - 0.5) < 0.001 && g(-60, 0).along < 0 && g(60, 0).along > 1);
+
+    // ════════════════ FAHRT UND KURS ════════════════
+    section('Fahrt und Kurs');
+    const drive = (speed, heading) => { kfReset(); const rad = Math.max(0, heading) * Math.PI / 180; for (let i = 0; i < 5; i++) fix(speed * i * Math.sin(rad), -30 + speed * i * Math.cos(rad), { speed, heading, noise: 0 }); E('renderDist()'); };
+    const num = () => $('disp-dist').textContent, unit = () => $('disp-unit').textContent;
+    E('resetTimer()');
+    check('Vor dem Start: Linienabstand', $('dist-label').textContent==='DTL');
+    $('block-dist').click();
+    drive(3.0867, 45);
+    check('Antippen: 6,0 kn und Kurs 045°', num()==='6,0' && unit()==='kn · 045°', num()+' '+unit());
+    drive(2, 359.8);
+    check('Kurs 359,8° wird als 000° angezeigt', unit()==='kn · 000°', unit());
+    drive(0.2, -1);
+    check('Fast Stillstand: kein Kurs', unit()==='kn · ---°', unit());
+    w.__now += 6000; E('renderDist()');
+    check('GPS veraltet: Fahrt grau', $('disp-dist').classList.contains('weak'));
+    E('kf.ax=null; renderDist()');
+    check('Ohne GPS: --', num()==='--', num());
+    $('block-dist').click();
+    check('Erneutes Antippen: zurück zum Linienabstand', $('dist-label').textContent==='DTL');
+    E('App.handleMain()'); w.__now += 301000; E('tick(); renderDist()');
+    check('Nach dem Start automatisch Fahrt', $('dist-label').textContent==='SOG', $('dist-label').textContent);
+    $('block-dist').click();
+    check('Im Rennen zurück zum Linienabstand möglich', $('dist-label').textContent==='DTL');
+    E('resetTimer()');
+    check('Reset: wieder Linienabstand', $('dist-label').textContent==='DTL');
 
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');

@@ -277,8 +277,8 @@
 <div id="phase-stripe"></div>
 
 <!-- BLOCK 2: DISTANCE -->
-<div class="block" id="block-dist">
-  <div class="corner">DTL</div>
+<div class="block" id="block-dist" onclick="App.toggleDistView()">
+  <div class="corner" id="dist-label">DTL</div>
   <div class="big-num" id="disp-dist">--</div>
   <div class="dist-unit" id="disp-unit">m</div>
   <div id="gps-warning" role="alert">GPS-Signal verloren</div>
@@ -374,6 +374,7 @@ const gps = {
   ptBoat:   null,   // rechtes Ende der Startlinie (Boat) {lat, lng, sigma}
   watchId:  null,
   error:    null,   // Fehler der letzten GPS-Meldung
+  showSpeed: false, // unterer Block: Fahrt/Kurs statt Linienabstand
 };
 
 const infra = {
@@ -391,6 +392,7 @@ const dom = {
   body:       document.body,
   time:       document.getElementById('disp-time'),
   dist:       document.getElementById('disp-dist'),
+  distLabel:  document.getElementById('dist-label'),
   unit:       document.getElementById('disp-unit'),
   stripe:     document.getElementById('phase-stripe'),
   flash:      document.getElementById('flash'),
@@ -714,6 +716,8 @@ const GATE          = 4;      // Ausreißer: weiter als 4 Standardabweichungen d
 const MAX_REJECTS   = 3;      // so viele Ausreißer in Folge = echter Sprung
 const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
 const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
+const MS_TO_KN      = 3600 / 1852;
+const MIN_COURSE_KN = 1;      // darunter ist der GPS-Kurs nur Rauschen
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
@@ -838,7 +842,8 @@ function estimateAt(nowMs) {
   const varPos = (kf.ax.P00 + kf.ay.P00) / 2 + dt * dt * (kf.ax.P11 + kf.ay.P11) / 2;
   const geo = toGeo(x, y);
   return { lat: geo.lat, lng: geo.lng, sigma: Math.sqrt(varPos), ageMs,
-           speed: Math.hypot(kf.ax.v, kf.ay.v) };
+           speed: Math.hypot(kf.ax.v, kf.ay.v),
+           course: (Math.atan2(kf.ax.v, kf.ay.v) * 180 / Math.PI + 360) % 360 };  // rechtweisend
 }
 
 // Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend.
@@ -896,8 +901,10 @@ function renderDist() {
   const stale = !est || est.ageMs > STALE_MS;
   dom.gpsWarning.classList.toggle('visible', !!gps.error || (!!est && stale));
 
+  dom.distLabel.textContent = gps.showSpeed ? 'SOG' : 'DTL';
+  if (gps.showSpeed) { renderSpeed(est, stale); return; }
+
   if (!gps.ptPin || !gps.ptBoat || !est) {
-    if (timer.postStart) { renderPostStartDist(); return; }
     dom.dist.textContent = '--'; dom.unit.textContent = 'm'; setDistCls(''); return;
   }
 
@@ -925,11 +932,21 @@ function renderDist() {
   else                setDistCls('');
 }
 
-// Ohne gesetzte Linie zeigt der untere Block nach dem Start die Rennzeit
-function renderPostStartDist() {
-  const e = Math.abs(timer.remaining);
-  dom.dist.textContent = '+' + Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0');
-  setDistCls('green'); dom.unit.textContent = '';
+// Fahrt über Grund (Knoten) und Kurs über Grund
+function renderSpeed(est, stale) {
+  if (!est) {
+    dom.dist.textContent = '--'; dom.unit.textContent = 'kn'; setDistCls(''); return;
+  }
+  const kn = est.speed * MS_TO_KN;
+  const course = kn < MIN_COURSE_KN ? '---' : String(Math.round(est.course) % 360).padStart(3, '0');
+  dom.dist.textContent = kn.toFixed(1).replace('.', ',');
+  dom.unit.textContent = 'kn · ' + course + '°';
+  setDistCls(stale ? 'weak' : '');
+}
+
+function toggleDistView() {
+  gps.showSpeed = !gps.showSpeed;
+  renderDist();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1022,10 +1039,11 @@ function tick() {
 
   if (rem <= 0 && !timer.postStart) {
     timer.postStart = true;
+    gps.showSpeed = true;
+    renderDist();
     setStatus('Rennen läuft');
     updateButtons();
   }
-  if (timer.postStart && !(gps.ptPin && gps.ptBoat)) renderPostStartDist();
 
   if (rem <= AUTO_STOP_AFTER) finishTimer();
 }
@@ -1124,6 +1142,7 @@ function resetTimer() {
   timer.idleRem   = TOTAL_SECONDS;
   timer.remaining = TOTAL_SECONDS;
   timer.postStart = false;
+  gps.showSpeed   = false;
   timer.fired.clear();
   SEQUENCE.forEach(ph => markDot(ph, false));
   setStripe(null);
@@ -1167,7 +1186,7 @@ setupHold(document.getElementById('btn-clear'),
 // ═══════════════════════════════════════════════════════════
 
 const App = {
-  handleMain, pingPoint, toggleTheme, adjustTime,
+  handleMain, pingPoint, toggleTheme, adjustTime, toggleDistView,
 };
 
 // ═══════════════════════════════════════════════════════════
