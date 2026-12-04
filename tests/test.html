@@ -309,6 +309,21 @@ async function runTests() {
       f.style.width = ''; f.style.height = '';
     }
 
+    // Echte Treffer prüfen: .click() merkt nicht, wenn etwas über dem Knopf liegt
+    const covered = [];
+    for (const [W, H] of [[320,568],[375,553],[375,667],[390,664],[390,844],[430,932],[844,390]]) for (const banner of [false,true]) for (const race of [false,true]) {
+      const f = document.getElementById('app'); f.style.width = W+'px'; f.style.height = H+'px';
+      $('pwa-banner').classList.toggle('visible', banner); E(`setRace(${race})`);
+      for (const id of ['btn-view','btn-theme']) {
+        const b = $(id).getBoundingClientRect();
+        const free = [.1,.5,.9].every(y => [.1,.5,.9].every(x => w.document.elementFromPoint(b.left+b.width*x, b.top+b.height*y) === $(id)));
+        if (!free) covered.push(`${id} ${W}×${H}${banner?' Banner':''}${race?' Race':''}`);
+      }
+      f.style.width = ''; f.style.height = '';
+    }
+    $('pwa-banner').classList.remove('visible'); E('setRace(false)');
+    check('Knöpfe oben sind überall antippbar (nichts liegt darüber)', !covered.length, covered.length + ' Fälle: ' + covered.slice(0,4).join(', '));
+
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');
     const d = w.document, sleep = ms => new Promise(r => setTimeout(r, ms));

@@ -130,6 +130,9 @@
     }
     #version { text-align: right; padding: 0 8px 2px; font: 9px monospace; color: var(--status-color); }
 
+    /* Über den großen Zahlen liegen, sonst fangen diese den Tipp ab */
+    #btn-view, #btn-theme { z-index: 2; }
+
     .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
     .sdot {
       width: 10px; height: 10px; border-radius: 50%;
@@ -317,7 +320,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
-  <div id="version">04.12. 22:51</div>
+  <div id="version">04.12. 22:58</div>
 </div>
 
 <script>
