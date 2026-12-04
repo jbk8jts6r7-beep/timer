@@ -32,18 +32,24 @@ class FakeCtx { constructor(){ this.state='running'; this.currentTime=0; this.de
 window.AudioContext = FakeCtx;
 window.SpeechSynthesisUtterance = function(t){ this.text = t; };
 Object.defineProperty(window, 'speechSynthesis', { value: { speaking:false, speak(u){ if(u.text) __spoken.push(u.text); }, cancel(){}, pause(){}, resume(){} } });
-Object.defineProperty(navigator, 'geolocation', { value: { watchPosition(cb){ window.__gpsCb = cb; return 1; }, getCurrentPosition(){}, clearWatch(){} } });
-try { localStorage.clear(); } catch (e) {}
+Object.defineProperty(navigator, 'geolocation', { value: { watchPosition(cb, err){ window.__gpsCb = cb; window.__gpsErr = err; return 1; }, getCurrentPosition(){}, clearWatch(){} } });
+const mem = new Map();   // eigener Speicher: echte Daten bleiben unberührt
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: k => mem.delete(k), clear: () => mem.clear() } });
 <\/script>`;
-const xhr = new XMLHttpRequest(); xhr.open('GET', '../index.html', false); xhr.send();
-document.getElementById('app').srcdoc = xhr.responseText.replace('<head>', '<head>' + PRELUDE);
+localStorage.setItem('starttimer_line_v3', 'ECHT');
+fetch('../index.html', { cache: 'no-store' }).then(r => r.text()).then(html => {
+  document.getElementById('app').srcdoc = html.replace('<head>', '<head>' + PRELUDE);
+  document.getElementById('app').onload = runTests;
+});
 
 const results = [];
 function section(name) { results.push(['§', name]); }
 function check(name, cond, info='') { results.push([name, !!cond, info]); }
 function note(text) { results.push(['i', text]); }
 
-window.onload = () => {
+async function runTests() {
   const w = document.getElementById('app').contentWindow;
   const E = s => w.eval(s);
   const $ = id => w.document.getElementById(id);
@@ -257,7 +263,116 @@ window.onload = () => {
     check('Geometrie: 20 m vor der Linie = -20', Math.abs(g(10, -20).dist + 20) < 0.01, g(10, -20).dist);
     check('Geometrie: 5 m drüber = +5', Math.abs(g(-10, 5).dist - 5) < 0.01, g(-10, 5).dist);
     check('Geometrie: Position entlang der Linie', Math.abs(g(0, -5).along - 0.5) < 0.001 && g(-60, 0).along < 0 && g(60, 0).along > 1);
+
+    // ════════════════ PRÜFBEFUNDE ════════════════
+    section('Prüfbefunde');
+    const d = w.document, sleep = ms => new Promise(r => setTimeout(r, ms));
+    const ptr = (el, type, id = 1) => el.dispatchEvent(new w.PointerEvent(type, { pointerId: id, button: 0, bubbles: true }));
+    const key = (el, type, k) => el.dispatchEvent(new w.KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
+    const reset = $('btn-reset'), clear = d.querySelector('.btn-clear-line');
+    const run = () => { E('resetTimer()'); E('App.handleMain()'); };
+
+    run(); ptr(reset,'pointerdown',1); ptr(reset,'pointerdown',2); ptr(reset,'pointerup',1); ptr(reset,'pointerup',2);
+    await sleep(950);
+    check('Reset: zwei Finger, beide losgelassen → Timer läuft weiter', E('timer.state')==='running', E('timer.state'));
+    run(); key(reset,'keydown','Enter'); await sleep(950);
+    check('Reset per Tastatur (Enter halten)', E('timer.state')==='idle', E('timer.state'));
+    key(reset,'keyup','Enter');
+    run(); key(reset,'keydown',' '); key(reset,'keyup',' '); await sleep(950);
+    check('Reset per Tastatur: kurzes Antippen reicht nicht', E('timer.state')==='running');
+
+    E('gps.ptPin = {lat:54,lng:10,sigma:2}'); clear.click();
+    check('Löschen: einfaches Tippen behält die Linie', E('gps.ptPin') !== null);
+    ptr(clear,'pointerdown'); await sleep(950); ptr(clear,'pointerup');
+    check('Löschen: Gedrückthalten löscht', E('gps.ptPin') === null);
+
+    E('gps.error=false; kf.ax=null'); w.__gpsErr && w.__gpsErr({ code: 1 });
+    check('GPS verweigert: Statuszeile nennt die Erlaubnis', /Erlaubnis/.test($('status-strip').textContent), $('status-strip').textContent);
+    E('App.pingPoint("pin")');
+    check('GPS verweigert: Pin erklärt den Grund', /Erlaubnis/.test($('status-strip').textContent), $('status-strip').textContent);
+    E('gps.error=false');
+
+    w.localStorage.setItem('starttimer_line_v2', JSON.stringify({ pin:{lat:54,lng:10} }));
+    E('gps.ptPin=null; gps.ptBoat=null; loadPersistedLine()');
+    check('Alte Linie ohne Genauigkeit wird nicht übernommen', E('gps.ptPin') === null);
+
+    clearRec(); E('announceTime(90)');
+    check('Ansage 1:30 in Einzahl', w.__spoken[0]==='Eine Minute 30 Sekunden', w.__spoken[0]);
+
+    E('resetTimer()'); kfReset(); for (let i=0;i<5;i++) fix(0,-30,{speed:0,heading:-1});
+    E(`gps.ptPin=${JSON.stringify({...geo(0,0),sigma:1})}; gps.ptBoat={...gps.ptPin}; renderDist()`);
+    check('Pin = Boat: keine grüne 0, sondern Hinweis', $('disp-dist').textContent==='--' && /zu kurz/.test($('disp-unit').textContent), $('disp-dist').textContent+' '+$('disp-unit').textContent);
+    E('gps.ptPin=null; gps.ptBoat=null; renderDist()');
+
+    let released = false, grant;
+    Object.defineProperty(w.navigator, 'wakeLock', { configurable: true, value: { request: () => new Promise(r => grant = r) } });
+    E('infra.wakeLock=null'); run(); E('resetTimer()');
+    grant({ release: async () => { released = true; }, addEventListener(){} }); await sleep(20);
+    check('Reset während Bildschirmsperre-Anfrage: Sperre wird freigegeben', released && E('infra.wakeLock')===null);
+
+    check('Unbenutzte Funktion signedDistToLine entfernt', E('typeof signedDistToLine')==='undefined');
+    check('Zoomen nicht gesperrt', !/user-scalable=no|maximum-scale/.test(d.querySelector('meta[name=viewport]').content));
+    check('Statuszeile wird vorgelesen (role=status)', $('status-strip').getAttribute('role')==='status');
+    run();
+    check('Signalpunkte haben Beschriftung', $('signal-dots').getAttribute('aria-label')==='Signale: 1 von 4', $('signal-dots').getAttribute('aria-label'));
+    check('Hauptbereich (main) vorhanden', !!d.querySelector('main'));
+    E('resetTimer()');
+    const text = d.body.innerText + d.querySelector('script:last-of-type').textContent;
+    const bad = text.match(/Loesch|geloescht|druecken|gedrueckt|laeuft|verfuegbar|pruefen|moeglich|Zurueck|Zuruecksetzen|Zeitueberschreitung|Geraet|fuer /gi);
+    check('Umlaute in allen Meldungen', !bad, bad);
+
+    const rgb = c => c.match(/[\d.]+/g).slice(0,3).map(Number);
+    const lum = c => rgb(c).map(v => (v/=255) <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+    const bgOf = el => { while (el) { const c = w.getComputedStyle(el).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; el = el.parentElement; } return 'rgb(255,255,255)'; };
+    const still = d.createElement('style'); still.textContent='*{transition:none!important}'; d.head.appendChild(still);
+    for (const theme of ['day','night']) {
+      E(`applyTheme('${theme}')`);
+      const weak = [];
+      const ratio = (el) => { const [a,b] = [lum(w.getComputedStyle(el).color), lum(bgOf(el))].sort((x,y)=>y-x); return (a+.05)/(b+.05); };
+      const need = (name, el, min=4.5) => { if (ratio(el) < min) weak.push(name+' '+ratio(el).toFixed(1)); };
+      $('disp-dist').className='big-num weak'; need('grauer Abstand', $('disp-dist'));
+      need('Ecke', d.querySelector('.corner')); need('Einheit', $('disp-unit')); need('Status', $('status-strip'));
+      need('-1 Min', $('btn-minus1')); need('Pin', $('btn-pin')); need('Löschen', clear); need('Thema', $('btn-theme'));
+      $('disp-unit').className='dist-unit close'; need('Einheit orange', $('disp-unit'));
+      $('disp-unit').className='dist-unit'; $('disp-dist').className='big-num';
+      check(`Kontrast ≥ 4,5:1 (${theme})`, !weak.length, weak.join(', '));
+    }
+    E("applyTheme('day')");
+
+    $('pwa-banner').classList.add('visible');
+    const small = ['#btn-theme','#pwa-banner-close','.btn-clear-line'].filter(q => { const r=d.querySelector(q).getBoundingClientRect(); return r.width<44||r.height<44; });
+    check('Tippflächen mindestens 44×44', !small.length, small);
+    const frame = document.getElementById('app');
+    const hit = (a,b) => { const r=a.getBoundingClientRect(), q=b.getBoundingClientRect(); return r.left<q.right&&q.left<r.right&&r.top<q.bottom&&q.top<r.bottom; };
+    frame.style.width='320px'; frame.style.height='568px';
+    check('320×568: Zeit verdeckt die Signalpunkte nicht', !hit($('disp-time'), $('signal-dots')));
+    $('gps-warning').classList.add('visible');
+    check('320×568: GPS-Warnung verdeckt die Einheit nicht', !hit($('gps-warning'), $('disp-unit')));
+    $('pwa-banner').classList.remove('visible');
+    frame.style.width='844px'; frame.style.height='390px';
+    $('gps-warning').classList.add('visible');
+    check('Querformat: GPS-Warnung verdeckt die Einheit nicht', !hit($('gps-warning'), $('disp-unit')));
+    frame.style.width=''; frame.style.height='';
+
+    // Service Worker mit nachgebautem Cache
+    const swSrc = await (await fetch('../sw.js', { cache: 'no-store' })).text();
+    const handlers = {}, puts = [], deleted = [];
+    const fakeSelf = { location:{origin:'http://x'}, registration:{scope:'http://x/app/'}, addEventListener:(n,f)=>handlers[n]=f, skipWaiting(){}, clients:{claim(){}} };
+    const fakeCaches = { keys: async()=>['starttimer-v1','andere-app-v1'], delete: async k=>deleted.push(k),
+      open: async()=>({ match: async()=>undefined, put:(k)=>puts.push(typeof k==='string'?k:k.url), addAll: async()=>{} }) };
+    new Function('self','caches','fetch', swSrc)(fakeSelf, fakeCaches, async()=>({ ok:true, clone(){ return this; } }));
+    const request = async (url, extra={}) => { let p; handlers.fetch({ request:{ method:'GET', mode:'navigate', url, ...extra }, respondWith:x=>p=x, waitUntil(){} }); await p; return p; };
+    await request('http://x/app/manifest.webmanifest');
+    check('SW: andere Seite überschreibt die App nicht', !puts.includes('./'), puts);
+    puts.length=0; await request('http://x/app/?a=1');
+    check('SW: Startseite wird weiter als App gespeichert', puts.includes('./'), puts);
+    check('SW: Anfragen mit no-store gehen am Cache vorbei', await request('http://x/app/index.html',{mode:'cors',cache:'no-store'})===undefined);
+    let done; handlers.activate({ waitUntil:p=>done=p }); await done;
+    check('SW: fremde Caches bleiben erhalten', !deleted.includes('andere-app-v1') && deleted.includes('starttimer-v1'), deleted);
   } catch (e) { check('AUSNAHME: ' + e, false, e.stack); }
+
+  check('Tests lassen echte gespeicherte Daten unberührt', localStorage.getItem('starttimer_line_v3')==='ECHT');
+  localStorage.removeItem('starttimer_line_v3');
 
   const tests = results.filter(r => typeof r[1] === 'boolean');
   const ok = tests.filter(r => r[1]).length;
@@ -268,6 +383,6 @@ window.onload = () => {
       n === 'i' ? `<div class="info">${c}</div>` :
       `<div class="${c ? 'ok' : 'bad'}">${c ? '✔' : '✘'} ${n}${c ? '' : ' — ' + i}</div>`).join('');
   document.title = `${ok}/${tests.length}`;
-};
+}
 </script>
 </body></html>

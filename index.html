@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -45,13 +45,13 @@
       --border:    #ddd;
       --border2:   #e0e0e0;
       --text:      #000;
-      --muted:     #bbb;
+      --muted:     #666;
       --btn-reset: #e5e5e5;
-      --btn-reset-text: #888;
+      --btn-reset-text: #444;
       --ping-bg:   #fff;
-      --ping-text: #888;
+      --ping-text: #555;
       --stripe-default: #ddd;
-      --status-color: #999;
+      --status-color: #555;
     }
 
     /* NIGHT: black bg, white text */
@@ -63,13 +63,13 @@
       --border:    #333;
       --border2:   #222;
       --text:      #fff;
-      --muted:     #555;
+      --muted:     #8a8a8a;
       --btn-reset: #222;
-      --btn-reset-text: #666;
+      --btn-reset-text: #aaa;
       --ping-bg:   #111;
-      --ping-text: #555;
+      --ping-text: #999;
       --stripe-default: #333;
-      --status-color: #666;
+      --status-color: #999;
     }
 
     /* ── PWA BANNER ── */
@@ -83,7 +83,7 @@
     #pwa-banner strong { font-size: 13px; }
     #pwa-banner-close {
       margin-left: auto; background: none; border: 1px solid #555;
-      color: #aaa; border-radius: 6px; padding: 4px 10px;
+      color: #aaa; border-radius: 6px; padding: 4px 10px; min-width: 44px; min-height: 44px;
       font-size: 11px; cursor: pointer;
     }
 
@@ -114,7 +114,7 @@
     }
 
     #btn-theme {
-      position: absolute; top: 8px; right: 16px;
+      position: absolute; top: 4px; right: 16px; min-width: 56px; min-height: 44px;
       background: var(--bg2); border: 1.5px solid var(--border);
       border-radius: 8px; padding: 4px 10px;
       font-family: inherit; font-size: 11px;
@@ -122,7 +122,7 @@
       color: var(--muted); cursor: pointer;
     }
 
-    .dots { position: absolute; top: 40px; right: 16px; display: flex; gap: 7px; }
+    .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
     .sdot {
       width: 10px; height: 10px; border-radius: 50%;
       border: 2px solid var(--border); background: transparent; transition: all 0.3s;
@@ -155,7 +155,7 @@
       color: var(--muted); margin-top: 2px;
     }
     .dist-unit.ocs   { color: #cc0000; }
-    .dist-unit.close { color: #c87000; }
+    .dist-unit.close { color: #9a5600; }
     .dist-unit.green { color: #007a30; }
     body.night .dist-unit.close { color: #ffaa00; }
     body.night .dist-unit.green { color: #00ee77; }
@@ -190,7 +190,7 @@
     body.night .btn-ping.pinged { background: #002a14; color: #00ee77; border-color: #00ee77; }
     .btn-ping.busy { opacity: 0.5; }
     .btn-ping .ping-sub {
-      font-size: 8px; opacity: 0.6; font-family: monospace;
+      font-size: 10px; font-family: monospace;
       font-weight: 400; text-transform: none; letter-spacing: 0;
     }
 
@@ -198,7 +198,8 @@
       align-self: center; background: none; border: none;
       color: var(--muted); font-size: 10px; cursor: pointer;
       text-decoration: underline; font-family: sans-serif;
-      padding: 0 2px; white-space: nowrap;
+      padding: 0 2px; white-space: nowrap; min-width: 48px; min-height: 44px;
+      touch-action: manipulation;
     }
 
     #ctrl-row { display: flex; gap: 6px; padding: 7px 12px; }
@@ -209,6 +210,9 @@
       transition: opacity 0.12s, transform 0.1s;
       touch-action: manipulation;
     }
+    main { display: contents; }
+    .btn-clear-line.holding { color: #cc0000; font-weight: bold; }
+
     .btn:active { opacity: 0.7; transform: scale(0.96); }
     .btn:disabled { opacity: 0.25; cursor: default; transform: none; }
 
@@ -229,7 +233,7 @@
       background-repeat: no-repeat; background-size: 0% 100%;
       display: flex; flex-direction: column; align-items: center; line-height: 1.1;
     }
-    .btn-reset small { font-size: 9px; letter-spacing: 0.5px; opacity: 0.8; }
+    .btn-reset small { font-size: 9px; letter-spacing: 0.5px; }
     .btn-reset.holding {
       background-size: 100% 100%; color: #fff;
       transition: background-size 0.8s linear, color 0.2s;
@@ -239,6 +243,16 @@
       text-align: center; font-size: 11px; color: var(--status-color);
       padding: 2px 10px 4px; font-family: sans-serif;
       letter-spacing: 0.3px; min-height: 18px;
+    }
+
+    /* Niedrige Bildschirme (Querformat, kleine Handys) */
+    @media (max-height: 600px) {
+      .big-num { font-size: clamp(48px, 17vh, 180px); }
+      #gps-warning { position: static; transform: none; }   /* eigener Platz statt Überlagerung */
+    }
+    @media (max-height: 500px) {
+      .big-num { font-size: clamp(36px, 13vh, 180px); }
+      #gps-warning { position: absolute; left: auto; right: 16px; }
     }
   </style>
 </head>
@@ -251,12 +265,13 @@
   <button id="pwa-banner-close" onclick="document.getElementById('pwa-banner').classList.remove('visible')">OK</button>
 </div>
 
+<main>
 <!-- BLOCK 1: TIMER -->
 <div class="block" id="block-timer">
   <div class="corner">TMR</div>
   <button id="btn-theme" onclick="App.toggleTheme()">Nacht</button>
-  <div class="dots" id="signal-dots"></div>
-  <div class="big-num" id="disp-time">5:00</div>
+  <div class="dots" id="signal-dots" role="img" aria-label="Signale: 0 von 4"></div>
+  <div class="big-num" id="disp-time" role="timer" aria-label="Zeit">5:00</div>
 </div>
 
 <div id="phase-stripe"></div>
@@ -266,8 +281,10 @@
   <div class="corner">DTL</div>
   <div class="big-num" id="disp-dist">--</div>
   <div class="dist-unit" id="disp-unit">m</div>
-  <div id="gps-warning">GPS-Signal verloren</div>
+  <div id="gps-warning" role="alert">GPS-Signal verloren</div>
 </div>
+
+</main>
 
 <!-- CONTROLS -->
 <div id="bottom">
@@ -280,7 +297,7 @@
       Boat
       <span class="ping-sub" id="coords-boat">nicht gesetzt</span>
     </button>
-    <button class="btn-clear-line" onclick="App.clearLine()">Loeschen</button>
+    <button class="btn-clear-line" id="btn-clear">Löschen</button>
   </div>
 
   <div id="ctrl-row">
@@ -289,7 +306,7 @@
     <button class="btn btn-adj" id="btn-plus1"  onclick="App.adjustTime(+60)">+1 Min</button>
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
-  <div id="status-strip">Linie setzen, dann beim Warnsignal Start druecken</div>
+  <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
 </div>
 
 <script>
@@ -313,7 +330,7 @@ const AUTO_STOP_AFTER = -3600;   // 1 h nach dem Start aufhören zu zählen
 const TICK_MS         = 100;     // Timer prüft 10x pro Sekunde
 const SYNC_TOLERANCE  = 2;       // s: Timer darf bis zu 2 s "vorgehen" und Sync rundet trotzdem richtig
 const RESET_HOLD_MS   = 800;
-const GPS_STORAGE_KEY = 'starttimer_line_v2';
+const GPS_STORAGE_KEY = 'starttimer_line_v3';
 const THEME_KEY       = 'starttimer_theme';
 
 // ═══════════════════════════════════════════════════════════
@@ -356,7 +373,7 @@ const gps = {
   ptPin:    null,   // linkes Ende der Startlinie (Pin)  {lat, lng, sigma}
   ptBoat:   null,   // rechtes Ende der Startlinie (Boat) {lat, lng, sigma}
   watchId:  null,
-  error:    false,  // letzte GPS-Meldung war ein Fehler
+  error:    null,   // Fehler der letzten GPS-Meldung
 };
 
 const infra = {
@@ -475,7 +492,9 @@ function updateButtons() {
 async function requestWakeLock() {
   if (!('wakeLock' in navigator) || infra.wakeLock) return;
   try {
-    infra.wakeLock = await navigator.wakeLock.request('screen');
+    const lock = await navigator.wakeLock.request('screen');
+    if (timer.state !== 'running') { await lock.release(); return; }  // inzwischen Reset
+    infra.wakeLock = lock;
     infra.wakeLock.addEventListener('release', () => { infra.wakeLock = null; });
   } catch (e) {}
 }
@@ -579,8 +598,9 @@ function speak(text, interrupt = false) {
 function announceTime(s) {
   if (s <= 0) return;
   const m = Math.floor(s / 60), sec = s % 60;
-  if      (m > 0 && sec === 0) speak(m === 1 ? 'Eine Minute' : m + ' Minuten', true);
-  else if (m > 0)               speak(m + ' Minuten ' + sec + ' Sekunden', true);
+  const min = m === 1 ? 'Eine Minute' : m + ' Minuten';
+  if      (m > 0 && sec === 0) speak(min, true);
+  else if (m > 0)               speak(min + ' ' + sec + ' Sekunden', true);
   else                          speak(String(sec), true);
 }
 
@@ -641,10 +661,10 @@ function renderPingButtons() {
 // automatisch einen genaueren Punkt, weil der Filter dann mittelt.
 function pingPoint(which) {
   // Kein alert(): ein Pop-up beim Steuern ist gefährlicher als eine Statuszeile
-  if (!navigator.geolocation) { setStatus('GPS nicht verfuegbar auf diesem Geraet'); return; }
+  if (!navigator.geolocation) { setStatus('GPS nicht verfügbar auf diesem Gerät'); return; }
   const est = estimateAt(Date.now());
   if (!est || est.ageMs > STALE_MS) {
-    setStatus('Noch keine aktuelle GPS-Position – kurz warten');
+    setStatus(gps.error ? gpsErrorMessage(gps.error) : 'Noch keine aktuelle GPS-Position – kurz warten');
     playTone(220, 0.4, 0.5);
     return;
   }
@@ -662,8 +682,8 @@ function pingPoint(which) {
 function gpsErrorMessage(err) {
   switch (err.code) {
     case 1:  return 'Zugriff verweigert. GPS-Erlaubnis in den Einstellungen erteilen.';
-    case 2:  return 'Position nicht verfuegbar. GPS-Signal pruefen.';
-    case 3:  return 'Zeitueberschreitung. Bitte erneut versuchen.';
+    case 2:  return 'Position nicht verfügbar. GPS-Signal prüfen.';
+    case 3:  return 'Zeitüberschreitung. Bitte erneut versuchen.';
     default: return 'Unbekannter Fehler.';
   }
 }
@@ -694,6 +714,7 @@ const GATE          = 4;      // Ausreißer: weiter als 4 Standardabweichungen d
 const MAX_REJECTS   = 3;      // so viele Ausreißer in Folge = echter Sprung
 const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
 const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
+const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
 const R_EARTH  = 6371000;
@@ -824,8 +845,8 @@ function estimateAt(nowMs) {
 function startGpsWatch() {
   if (!navigator.geolocation || gps.watchId !== null) return;
   gps.watchId = navigator.geolocation.watchPosition(
-    pos => { gps.error = false; kfAddFix(pos); renderDist(); },
-    err => { if (err.code !== 3) { gps.error = true; renderDist(); } },
+    pos => { gps.error = null; kfAddFix(pos); renderDist(); },
+    err => { if (err.code !== 3) { gps.error = err; setStatus(gpsErrorMessage(err)); renderDist(); } },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
 }
@@ -835,7 +856,7 @@ function clearLine() {
   try { localStorage.removeItem(GPS_STORAGE_KEY); } catch (e) {}
   renderPingButtons();
   renderDist();
-  setStatus('Linie geloescht');
+  setStatus('Linie gelöscht');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -860,23 +881,20 @@ function lineGeometry(p, pin, boat) {
   const lineX = (boat.lng - pin.lng) * mPerDegLng, lineY = (boat.lat - pin.lat) * M_PER_DEG_LAT;
   const posX  = (p.lng    - pin.lng) * mPerDegLng, posY  = (p.lat    - pin.lat) * M_PER_DEG_LAT;
   const len2  = lineX * lineX + lineY * lineY;
-  if (len2 === 0) return { dist: 0, along: 0 };
+  if (len2 === 0) return { dist: 0, along: 0, length: 0 };
   const len = Math.sqrt(len2);
 
   return {
     dist:  (lineX * posY - lineY * posX) / len,
     along: (lineX * posX + lineY * posY) / len2,
+    length: len,
   };
-}
-
-function signedDistToLine(p, pin, boat) {
-  return lineGeometry(p, pin, boat).dist;
 }
 
 function renderDist() {
   const est = estimateAt(Date.now());
   const stale = !est || est.ageMs > STALE_MS;
-  dom.gpsWarning.classList.toggle('visible', gps.error || (!!est && stale));
+  dom.gpsWarning.classList.toggle('visible', !!gps.error || (!!est && stale));
 
   if (!gps.ptPin || !gps.ptBoat || !est) {
     if (timer.postStart) { renderPostStartDist(); return; }
@@ -884,6 +902,9 @@ function renderDist() {
   }
 
   const g = lineGeometry(est, gps.ptPin, gps.ptBoat);
+  if (g.length < MIN_LINE_M) {
+    dom.dist.textContent = '--'; dom.unit.textContent = 'Linie zu kurz'; setDistCls(''); return;
+  }
   const rounded = Math.round(g.dist);
   // Gesamtunsicherheit: eigene Position + Linienenden
   const sigma = Math.sqrt(est.sigma * est.sigma +
@@ -919,6 +940,7 @@ function markDot(ph, on) {
   ph.dotEl.style.background  = on ? ph.color : 'transparent';
   ph.dotEl.style.borderColor = on ? ph.color : 'var(--border)';
   ph.dotEl.classList.toggle('fired', on);
+  dotContainer.setAttribute('aria-label', 'Signale: ' + timer.fired.size + ' von ' + SEQUENCE.length);
 }
 
 // Farbstreifen = Farbe des zuletzt ausgelösten Signals
@@ -1000,7 +1022,7 @@ function tick() {
 
   if (rem <= 0 && !timer.postStart) {
     timer.postStart = true;
-    setStatus('Rennen laeuft');
+    setStatus('Rennen läuft');
     updateButtons();
   }
   if (timer.postStart && !(gps.ptPin && gps.ptBoat)) renderPostStartDist();
@@ -1040,7 +1062,7 @@ function startTimer() {
   realignSignals(timer.remaining); // bei Start auf 3:00: 5- und 4-Min-Signal still als erledigt
 
   updateButtons();
-  setStatus('Sequenz laeuft – bei jedem Signal ggf. Sync');
+  setStatus('Sequenz läuft – bei jedem Signal ggf. Sync');
   startTicking();
   checkSignals(timer.remaining);   // Signal genau zur Startzeit (z. B. Warnsignal bei 5:00) sofort
 }
@@ -1049,7 +1071,7 @@ function startTimer() {
 function adjustTime(delta) {
   if (timer.state === 'idle') {
     const next = timer.idleRem + delta;
-    if (next < 60 || next > MAX_SECONDS) { setStatus('Nicht moeglich (1:00 bis 10:00)'); return; }
+    if (next < 60 || next > MAX_SECONDS) { setStatus('Nicht möglich (1:00 bis 10:00)'); return; }
     timer.idleRem = timer.remaining = next;
     renderTime(next);
     setStatus('Startzeit: ' + fmtTime(next));
@@ -1058,7 +1080,7 @@ function adjustTime(delta) {
   if (timer.state !== 'running' || timer.postStart) return;
 
   const nextMs = remainingMs() + delta * 1000;
-  if (nextMs < 1000 || nextMs > MAX_SECONDS * 1000) { setStatus('Nicht moeglich'); return; }
+  if (nextMs < 1000 || nextMs > MAX_SECONDS * 1000) { setStatus('Nicht möglich'); return; }
   timer.zeroAt += delta * 1000;
   const next = toSeconds(nextMs);
   realignSignals(next);
@@ -1091,7 +1113,7 @@ function finishTimer() {
   timer.state = 'done';
   releaseWakeLock();
   updateButtons();
-  setStatus('Beendet – Reset gedrueckt halten fuer neuen Start');
+  setStatus('Beendet – Reset gedrückt halten für neuen Start');
 }
 
 function resetTimer() {
@@ -1108,41 +1130,44 @@ function resetTimer() {
   renderTime(TOTAL_SECONDS);
   renderDist();
   updateButtons();
-  setStatus('Zurueckgesetzt – beim Warnsignal Start druecken');
+  setStatus('Zurückgesetzt – beim Warnsignal Start drücken');
 }
 
-// Reset nur durch Gedrückthalten (0,8 s) – verhindert versehentliches
-// Löschen des laufenden Timers mit nassen Fingern.
-(function setupResetHold() {
+// Gedrückthalten (0,8 s) mit Finger, Maus oder Leertaste/Enter – verhindert
+// versehentliches Löschen mit nassen Fingern.
+function setupHold(btn, action, onTap) {
   let holdTimer = null;
-  const btn = dom.btnReset;
   const cancel = () => {
     clearTimeout(holdTimer); holdTimer = null;
     btn.classList.remove('holding');
   };
-  btn.addEventListener('pointerdown', e => {
-    e.preventDefault();
+  const start = () => {
+    cancel();                       // zweiter Finger: nie zwei Countdowns
     btn.classList.add('holding');
-    holdTimer = setTimeout(() => {
-      cancel();
-      resetTimer();
-      playTone(440, 0.25, 0.5);
-    }, RESET_HOLD_MS);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, cancel));
-  btn.addEventListener('click', () => {
-    if (timer.state === 'idle') return;
-    setStatus('Zum Zuruecksetzen gedrueckt halten');
-  });
+    holdTimer = setTimeout(() => { cancel(); action(); }, RESET_HOLD_MS);
+  };
+  const isKey = e => e.key === ' ' || e.key === 'Enter';
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); if (e.button <= 0) start(); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(ev => btn.addEventListener(ev, cancel));
+  btn.addEventListener('keydown', e => { if (isKey(e)) { e.preventDefault(); if (!e.repeat) start(); } });
+  btn.addEventListener('keyup', e => { if (isKey(e)) { e.preventDefault(); cancel(); } });
+  btn.addEventListener('click', onTap);
   btn.addEventListener('contextmenu', e => e.preventDefault());
-})();
+}
+
+setupHold(dom.btnReset,
+  () => { resetTimer(); playTone(440, 0.25, 0.5); },
+  () => { if (timer.state !== 'idle') setStatus('Zum Zurücksetzen gedrückt halten'); });
+setupHold(document.getElementById('btn-clear'),
+  clearLine,
+  () => setStatus('Zum Löschen der Linie gedrückt halten'));
 
 // ═══════════════════════════════════════════════════════════
 // PUBLIC API
 // ═══════════════════════════════════════════════════════════
 
 const App = {
-  handleMain, pingPoint, clearLine, toggleTheme, adjustTime,
+  handleMain, pingPoint, toggleTheme, adjustTime,
 };
 
 // ═══════════════════════════════════════════════════════════
