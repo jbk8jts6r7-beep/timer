@@ -77,7 +77,7 @@ async function runTests() {
     check('Nach Start: "Rennen" gesperrt, -1/+1 gesperrt', $('btn-main').disabled && $('btn-main').textContent==='Rennen' && $('btn-minus1').disabled && $('btn-plus1').disabled);
     step(30000);
     E('renderDist()');
-    check('Rennzeit läuft oben, unten Fahrt in Knoten', time()==='-0:30' && $('dist-label').textContent==='SOG' && /kn/.test($('disp-unit').textContent), time()+' / '+$('disp-unit').textContent);
+    check('Nach dem Start: Race-Ansicht, Rennzeit läuft verdeckt weiter', time()==='-0:30' && $('disp-time').hidden && !$('disp-course').hidden && $('dist-label').textContent==='SOG');
     E('App.adjustTime(-60)');
     check('-1 Min nach Start ändert nichts', time()==='-0:30');
 
@@ -265,31 +265,49 @@ async function runTests() {
     check('Geometrie: 5 m drüber = +5', Math.abs(g(-10, 5).dist - 5) < 0.01, g(-10, 5).dist);
     check('Geometrie: Position entlang der Linie', Math.abs(g(0, -5).along - 0.5) < 0.001 && g(-60, 0).along < 0 && g(60, 0).along > 1);
 
-    // ════════════════ FAHRT UND KURS ════════════════
-    section('Fahrt und Kurs');
+    // ════════════════ START- UND RACE-ANSICHT ════════════════
+    section('Start- und Race-Ansicht');
     const drive = (speed, heading) => { kfReset(); const rad = Math.max(0, heading) * Math.PI / 180; for (let i = 0; i < 5; i++) fix(speed * i * Math.sin(rad), -30 + speed * i * Math.cos(rad), { speed, heading, noise: 0 }); E('renderDist()'); };
-    const num = () => $('disp-dist').textContent, unit = () => $('disp-unit').textContent;
+    const num = () => $('disp-dist').textContent, cog = () => $('disp-course').textContent;
+    const view = () => [$('top-label').textContent, $('dist-label').textContent, $('btn-view').textContent].join('/');
     E('resetTimer()');
-    check('Vor dem Start: Linienabstand', $('dist-label').textContent==='DTL');
-    $('block-dist').click();
+    check('Vor dem Start: Zeit und Linienabstand, Knopf "Race"', view()==='TMR/DTL/Race' && !$('disp-time').hidden && $('disp-course').hidden, view());
+    $('btn-view').click();
     drive(3.0867, 45);
-    check('Antippen: 6,0 kn und Kurs 045°', num()==='6,0' && unit()==='kn · 045°', num()+' '+unit());
+    check('Race: Kurs 045 oben, Fahrt 6.0 mit Punkt unten', view()==='COG/SOG/Start' && cog()==='045' && num()==='6.0', view()+' '+cog()+' '+num());
+    check('Race: keine Einheiten', $('disp-unit').textContent==='', $('disp-unit').textContent);
     drive(2, 359.8);
-    check('Kurs 359,8° wird als 000° angezeigt', unit()==='kn · 000°', unit());
+    check('Kurs 359,8° wird als 000 angezeigt', cog()==='000', cog());
     drive(0.2, -1);
-    check('Fast Stillstand: kein Kurs', unit()==='kn · ---°', unit());
+    check('Fast Stillstand: kein Kurs', cog()==='---', cog());
+    $('disp-course').click();
+    check('Antippen oben zeigt die Zeit', !$('disp-time').hidden && $('disp-course').hidden && $('top-label').textContent==='TMR');
+    w.__now += 4900; E('renderDist()');
+    check('Nach 4,9 s noch Zeit', !$('disp-time').hidden);
+    w.__now += 200; E('renderDist()');
+    check('Nach 5 s wieder Kurs', $('disp-time').hidden && !$('disp-course').hidden);
     w.__now += 6000; E('renderDist()');
-    check('GPS veraltet: Fahrt grau', $('disp-dist').classList.contains('weak'));
+    check('GPS veraltet: Kurs und Fahrt grau', $('disp-dist').classList.contains('weak') && $('disp-course').classList.contains('weak'));
     E('kf.ax=null; renderDist()');
-    check('Ohne GPS: --', num()==='--', num());
+    check('Ohne GPS: --- und --', cog()==='---' && num()==='--', cog()+' '+num());
+    $('btn-view').click();
+    check('Knopf führt zurück zur Start-Ansicht', view()==='TMR/DTL/Race' && !$('disp-time').hidden, view());
     $('block-dist').click();
-    check('Erneutes Antippen: zurück zum Linienabstand', $('dist-label').textContent==='DTL');
-    E('App.handleMain()'); w.__now += 301000; E('tick(); renderDist()');
-    check('Nach dem Start automatisch Fahrt', $('dist-label').textContent==='SOG', $('dist-label').textContent);
-    $('block-dist').click();
-    check('Im Rennen zurück zum Linienabstand möglich', $('dist-label').textContent==='DTL');
-    E('resetTimer()');
-    check('Reset: wieder Linienabstand', $('dist-label').textContent==='DTL');
+    check('Antippen unten schaltet nicht mehr um', $('dist-label').textContent==='DTL');
+    E('App.handleMain()'); w.__now += 301000; E('tick()');
+    check('Beim Startsignal automatisch Race', view()==='COG/SOG/Start', view());
+    $('btn-view').click(); w.__now += 1000; E('tick(); renderDist()');
+    check('Frühstart: zurück zur Linie bleibt bestehen', view()==='TMR/DTL/Race', view());
+    $('btn-view').click(); E('resetTimer()');
+    check('Reset: Start-Ansicht', view()==='TMR/DTL/Race', view());
+    check('Version im Format TT.MM. HH:MM', /^\d\d\.\d\d\. \d\d:\d\d$/.test($('version').textContent), $('version').textContent);
+    for (const [fw, fh] of [['320px','568px'], ['844px','390px']]) {
+      const f = document.getElementById('app'); f.style.width = fw; f.style.height = fh;
+      const r = id => $(id).getBoundingClientRect();
+      const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      check(`${fw}×${fh}: Ansicht-Knopf groß genug und frei`, r('btn-view').width >= 44 && r('btn-view').height >= 44 && !hits(r('btn-view'), r('btn-theme')) && !hits(r('btn-view'), r('top-label')), JSON.stringify(r('btn-view')));
+      f.style.width = ''; f.style.height = '';
+    }
 
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');

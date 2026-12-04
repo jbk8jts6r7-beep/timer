@@ -122,6 +122,14 @@
       color: var(--muted); cursor: pointer;
     }
 
+    #btn-view {
+      position: absolute; top: 4px; right: 80px; min-width: 64px; min-height: 44px;
+      background: var(--bg2); border: 1.5px solid var(--border); border-radius: 8px;
+      font-family: inherit; font-size: 13px; font-weight: 700; letter-spacing: 1px;
+      text-transform: uppercase; color: var(--text); cursor: pointer; touch-action: manipulation;
+    }
+    #version { text-align: right; padding: 0 8px 2px; font: 9px monospace; color: var(--status-color); }
+
     .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
     .sdot {
       width: 10px; height: 10px; border-radius: 50%;
@@ -267,17 +275,19 @@
 
 <main>
 <!-- BLOCK 1: TIMER -->
-<div class="block" id="block-timer">
-  <div class="corner">TMR</div>
+<div class="block" id="block-timer" onclick="App.peekTime(event)">
+  <div class="corner" id="top-label">TMR</div>
+  <button id="btn-view" onclick="App.toggleView()">Race</button>
   <button id="btn-theme" onclick="App.toggleTheme()">Nacht</button>
   <div class="dots" id="signal-dots" role="img" aria-label="Signale: 0 von 4"></div>
   <div class="big-num" id="disp-time" role="timer" aria-label="Zeit">5:00</div>
+  <div class="big-num" id="disp-course" aria-label="Kurs über Grund" hidden>---</div>
 </div>
 
 <div id="phase-stripe"></div>
 
 <!-- BLOCK 2: DISTANCE -->
-<div class="block" id="block-dist" onclick="App.toggleDistView()">
+<div class="block" id="block-dist">
   <div class="corner" id="dist-label">DTL</div>
   <div class="big-num" id="disp-dist">--</div>
   <div class="dist-unit" id="disp-unit">m</div>
@@ -307,6 +317,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
+  <div id="version">04.12. 22:50</div>
 </div>
 
 <script>
@@ -374,7 +385,8 @@ const gps = {
   ptBoat:   null,   // rechtes Ende der Startlinie (Boat) {lat, lng, sigma}
   watchId:  null,
   error:    null,   // Fehler der letzten GPS-Meldung
-  showSpeed: false, // unterer Block: Fahrt/Kurs statt Linienabstand
+  race:     false,  // Race-Ansicht (Kurs + Fahrt) statt Start-Ansicht (Zeit + Linie)
+  peekUntil: 0,     // bis dahin zeigt die Race-Ansicht oben die Zeit
 };
 
 const infra = {
@@ -393,6 +405,9 @@ const dom = {
   time:       document.getElementById('disp-time'),
   dist:       document.getElementById('disp-dist'),
   distLabel:  document.getElementById('dist-label'),
+  topLabel:   document.getElementById('top-label'),
+  course:     document.getElementById('disp-course'),
+  btnView:    document.getElementById('btn-view'),
   unit:       document.getElementById('disp-unit'),
   stripe:     document.getElementById('phase-stripe'),
   flash:      document.getElementById('flash'),
@@ -718,6 +733,7 @@ const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
 const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
 const MS_TO_KN      = 3600 / 1852;
 const MIN_COURSE_KN = 1;      // darunter ist der GPS-Kurs nur Rauschen
+const PEEK_MS       = 5000;   // so lange zeigt Antippen die Zeit statt des Kurses
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
@@ -901,8 +917,8 @@ function renderDist() {
   const stale = !est || est.ageMs > STALE_MS;
   dom.gpsWarning.classList.toggle('visible', !!gps.error || (!!est && stale));
 
-  dom.distLabel.textContent = gps.showSpeed ? 'SOG' : 'DTL';
-  if (gps.showSpeed) { renderSpeed(est, stale); return; }
+  renderView();
+  if (gps.race) { renderRace(est, stale); return; }
 
   if (!gps.ptPin || !gps.ptBoat || !est) {
     dom.dist.textContent = '--'; dom.unit.textContent = 'm'; setDistCls(''); return;
@@ -932,20 +948,38 @@ function renderDist() {
   else                setDistCls('');
 }
 
-// Fahrt über Grund (Knoten) und Kurs über Grund
-function renderSpeed(est, stale) {
-  if (!est) {
-    dom.dist.textContent = '--'; dom.unit.textContent = 'kn'; setDistCls(''); return;
-  }
-  const kn = est.speed * MS_TO_KN;
-  const course = kn < MIN_COURSE_KN ? '---' : String(Math.round(est.course) % 360).padStart(3, '0');
-  dom.dist.textContent = kn.toFixed(1).replace('.', ',');
-  dom.unit.textContent = 'kn · ' + course + '°';
-  setDistCls(stale ? 'weak' : '');
+// Beschriftungen und obere Zahl passend zur Ansicht
+function renderView() {
+  const showCourse = gps.race && Date.now() >= gps.peekUntil;
+  dom.time.hidden   = showCourse;
+  dom.course.hidden = !showCourse;
+  dom.topLabel.textContent  = showCourse ? 'COG' : 'TMR';
+  dom.distLabel.textContent = gps.race ? 'SOG' : 'DTL';
+  dom.btnView.textContent   = gps.race ? 'Start' : 'Race';   // Ziel des Knopfs
 }
 
-function toggleDistView() {
-  gps.showSpeed = !gps.showSpeed;
+// Race-Ansicht: Kurs über Grund oben, Fahrt über Grund (Knoten) unten
+function renderRace(est, stale) {
+  const kn = est ? est.speed * MS_TO_KN : 0;
+  dom.course.textContent = !est || kn < MIN_COURSE_KN ? '---' : String(Math.round(est.course) % 360).padStart(3, '0');
+  dom.course.classList.toggle('weak', !!est && stale);
+  dom.dist.textContent = est ? kn.toFixed(1) : '--';
+  dom.unit.textContent = '';
+  setDistCls(est && stale ? 'weak' : '');
+}
+
+function setRace(on) {
+  gps.race = on;
+  gps.peekUntil = 0;
+  renderDist();
+}
+
+function toggleView() { setRace(!gps.race); }
+
+// Antippen des Kurses zeigt kurz die Zeit
+function peekTime(e) {
+  if (!gps.race || e.target.closest('button')) return;
+  gps.peekUntil = Date.now() + PEEK_MS;
   renderDist();
 }
 
@@ -1039,8 +1073,7 @@ function tick() {
 
   if (rem <= 0 && !timer.postStart) {
     timer.postStart = true;
-    gps.showSpeed = true;
-    renderDist();
+    setRace(true);
     setStatus('Rennen läuft');
     updateButtons();
   }
@@ -1142,7 +1175,8 @@ function resetTimer() {
   timer.idleRem   = TOTAL_SECONDS;
   timer.remaining = TOTAL_SECONDS;
   timer.postStart = false;
-  gps.showSpeed   = false;
+  gps.race        = false;
+  gps.peekUntil   = 0;
   timer.fired.clear();
   SEQUENCE.forEach(ph => markDot(ph, false));
   setStripe(null);
@@ -1186,7 +1220,7 @@ setupHold(document.getElementById('btn-clear'),
 // ═══════════════════════════════════════════════════════════
 
 const App = {
-  handleMain, pingPoint, toggleTheme, adjustTime, toggleDistView,
+  handleMain, pingPoint, toggleTheme, adjustTime, toggleView, peekTime,
 };
 
 // ═══════════════════════════════════════════════════════════
