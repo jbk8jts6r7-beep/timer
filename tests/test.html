@@ -437,6 +437,32 @@ async function runTests() {
     }
     E('resetTimer()');
 
+    // ════════════════ RACE OHNE KNOPFLEISTE ════════════════
+    section('Race ohne Knopfleiste');
+    {
+      const f = document.getElementById('app');
+      const shown = id => $(id).getClientRects().length > 0;
+      const ids = ['btn-pin','btn-boat','btn-clear','btn-main','btn-minus1','btn-plus1','btn-reset'];
+      const size = id => parseFloat(w.getComputedStyle($(id)).fontSize);
+      const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const text = el => { const r = w.document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+      for (const [fw, fh] of [[320,568],[390,664],[430,932],[844,390]]) {
+        f.style.width = fw+'px'; f.style.height = fh+'px';
+        E('resetTimer()'); const small = size('disp-dist');
+        E("applyTheme('night'); setRace(true); applyTheme('day')");
+        check(`${fw}×${fh} Race: Knöpfe unten weg`, ids.every(id => !shown(id)), ids.filter(shown));
+        check(`${fw}×${fh} Race: Zahlen größer`, size('disp-dist') > small * 1.15 && size('disp-course') === size('disp-dist'), small+' → '+size('disp-dist'));
+        $('disp-dist').textContent = '18.8'; $('disp-course').textContent = '000'; $('shift-bar').hidden = false;
+        const bad = ['disp-course','disp-dist'].filter(id => { const t = text($(id)), box = $(id).parentElement.getBoundingClientRect();
+          return t.left < box.left || t.right > box.right || $(id).offsetHeight > box.height + 1; });
+        if (hits(text($('disp-course')), $('shift-bar').getBoundingClientRect())) bad.push('Balken');
+        check(`${fw}×${fh} Race: größte Werte passen, Balken frei`, !bad.length, bad);
+        E('setRace(false)');
+        check(`${fw}×${fh} Linie: alle Knöpfe wieder da`, ids.every(shown), ids.filter(id => !shown(id)));
+      }
+      f.style.width = ''; f.style.height = ''; E('resetTimer()');
+    }
+
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');
     const d = w.document, sleep = ms => new Promise(r => setTimeout(r, ms));

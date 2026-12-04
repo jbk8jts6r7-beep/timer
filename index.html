@@ -274,6 +274,10 @@
       .big-num { font-size: clamp(36px, 13vh, 180px); }
       #gps-warning { position: absolute; left: auto; right: 16px; }
     }
+
+    /* Race: keine Knopfleiste, dafür große Zahlen (Statuszeile bleibt) */
+    body[data-view="race"] #ping-row, body[data-view="race"] #ctrl-row { display: none; }
+    body[data-view="race"] .big-num { font-size: min(33vh, 58vw); }
   </style>
 </head>
 <body class="day">
@@ -330,7 +334,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
-  <div id="version">04.12. 23:49</div>
+  <div id="version">04.12. 23:57</div>
 </div>
 
 <script>
@@ -1118,6 +1122,7 @@ function renderView() {
   dom.topLabel.textContent  = showCourse ? 'COG' : 'TMR';
   dom.distLabel.textContent = gps.race ? 'SOG' : 'DTL';
   dom.btnView.textContent   = gps.race ? 'Linie' : 'Race';   // Ziel des Knopfs
+  dom.body.dataset.view     = gps.race ? 'race' : 'line';
   if (!showCourse) dom.shiftBar.hidden = true;
 }
 
