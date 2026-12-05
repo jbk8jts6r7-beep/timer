@@ -397,6 +397,8 @@ const SYNC_TOLERANCE  = 2;       // s: Timer darf bis zu 2 s "vorgehen" und Sync
 const RESET_HOLD_MS   = 800;
 const GPS_STORAGE_KEY = 'starttimer_line_v3';
 const THEME_KEY       = 'starttimer_theme';
+const TIMER_KEY       = 'starttimer_timer_v1';
+const LINE_MAX_AGE_MS = 12 * 3600 * 1000;   // ältere Linienenden verwerfen
 
 // ═══════════════════════════════════════════════════════════
 // BUILD SIGNAL DOTS
@@ -445,6 +447,7 @@ const gps = {
 
 const infra = {
   wakeLock: null,
+  lockPending: false,   // Anfrage läuft noch: keine zweite stellen
   audioCtx: null,
 };
 
@@ -564,28 +567,39 @@ function updateButtons() {
 // WAKE LOCK (Bildschirm anlassen)
 // ═══════════════════════════════════════════════════════════
 
-async function requestWakeLock() {
-  if (!('wakeLock' in navigator) || infra.wakeLock) return;
+// Bildschirm anlassen, solange der Timer läuft ODER die Race-Ansicht offen ist
+// (auch nach der Stunde, in der der Timer von selbst endet).
+function wantsWakeLock() { return timer.state === 'running' || gps.race; }
+
+async function syncWakeLock() {
+  if (!wantsWakeLock()) { releaseWakeLock(); return; }
+  if (!('wakeLock' in navigator) || infra.wakeLock || infra.lockPending) return;
+  infra.lockPending = true;
   try {
     const lock = await navigator.wakeLock.request('screen');
-    if (timer.state !== 'running') { await lock.release(); return; }  // inzwischen Reset
-    infra.wakeLock = lock;
-    infra.wakeLock.addEventListener('release', () => { infra.wakeLock = null; });
+    if (!wantsWakeLock()) await lock.release();   // inzwischen nicht mehr nötig
+    else {
+      infra.wakeLock = lock;
+      lock.addEventListener('release', () => { if (infra.wakeLock === lock) infra.wakeLock = null; });
+    }
   } catch (e) {}
+  infra.lockPending = false;
 }
 
 async function releaseWakeLock() {
-  if (infra.wakeLock) {
-    try { await infra.wakeLock.release(); } catch (e) {}
-    infra.wakeLock = null;
-  }
+  const lock = infra.wakeLock;
+  if (!lock) return;
+  infra.wakeLock = null;
+  try { await lock.release(); } catch (e) {}
 }
 
-// Zurück in der App: Bildschirmsperre neu anfordern und verpasste
-// Sekunden/Signale sofort nachholen.
+// Zurück in der App: Bildschirmsperre neu anfordern, verpasste
+// Sekunden/Signale nachholen und eine veraltete Linie verwerfen.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (timer.state === 'running') { requestWakeLock(); tick(); }
+  syncWakeLock();
+  if (timer.state === 'running') tick();
+  else dropOldLine();
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -719,7 +733,20 @@ function loadPersistedLine() {
     if (data.pin)  gps.ptPin  = data.pin;
     if (data.boat) gps.ptBoat = data.boat;
     renderPingButtons();
+    dropOldLine();
   } catch (e) {}
+}
+
+// Eine Linie von gestern würde Abstand und Wendenerkennung still verfälschen.
+// Jedes Ende hat seinen eigenen Zeitstempel; ohne Stempel gilt es als alt.
+function dropOldLine() {
+  const old = pt => !!pt && !(Date.now() - pt.at <= LINE_MAX_AGE_MS);
+  if (!old(gps.ptPin) && !old(gps.ptBoat)) return;
+  if (old(gps.ptPin))  gps.ptPin  = null;
+  if (old(gps.ptBoat)) gps.ptBoat = null;
+  persistLine();
+  renderPingButtons();
+  setStatus('Linie älter als 12 Stunden – bitte neu setzen');
 }
 
 function renderPingButtons() {
@@ -743,7 +770,7 @@ function pingPoint(which) {
     playTone(220, 0.4, 0.5);
     return;
   }
-  const pt = { lat: est.lat, lng: est.lng, sigma: est.sigma };
+  const pt = { lat: est.lat, lng: est.lng, sigma: est.sigma, at: Date.now() };
   if (which === 'pin') gps.ptPin = pt; else gps.ptBoat = pt;
   renderPingButtons();
   persistLine();
@@ -807,8 +834,10 @@ const TACK_MIN_KN   = 2;      // Fahrt vor der Wende und für die Anzeige
 const STEADY_S      = 3;      // s: Fenster für "ruhiger Kurs" ...
 const STEADY_SPREAD = 40;     // °: ... mit höchstens dieser Schwankung
 const BEFORE_SPREAD = 15;     // °: strenger für den Kurs VOR der Wende
-const SPEED_AVG     = 3;      // Fahrt über so viele Meldungen mitteln
+const SPEED_AVG_S   = 3;      // s: Fahrt über dieses Fenster mitteln
 const BAR_AVG_S     = 5;      // s: Kurs für den Balken mitteln
+const MAX_STEP_S    = 2.5;    // s: größerer Abstand = nicht mehr "durchgehend"
+const JITTER_MS     = 200;    // Spielraum für ungleichmäßige GPS-Zeitstempel
 const SETTLE_S      = 10;     // s warten nach der Wende
 const MEASURE_S     = 5;      // s Kurs mitteln = Referenz
 const SHIFT_MIN     = 5;      // °: darunter nur Mittellinie
@@ -968,9 +997,12 @@ function meanCourse(list) {
 // Ruhiges Fenster, das mit samples[end] endet (oder null)
 function steadyWindow(end, spread) {
   const list = tack.samples;
-  const from = list[end].t - (STEADY_S - 1) * 1000;
-  const win = list.slice(0, end + 1).filter(s => s.t >= from - 200);
-  if (win.length < STEADY_S) return null;
+  // Fenster muss STEADY_S zurückreichen, egal wie oft GPS-Meldungen kommen
+  const from = list[end].t - (STEADY_S - 1) * 1000 + JITTER_MS;
+  let first = end;
+  while (first >= 0 && list[first].t > from) first--;
+  if (first < 0) return null;
+  const win = list.slice(first, end + 1);
   const mean = meanCourse(win);
   const off = win.map(s => angleDiff(s.c, mean));
   if (Math.max(...off) - Math.min(...off) > spread) return null;
@@ -991,7 +1023,8 @@ function findTurn() {
     // gemittelt, damit ein einzelner Ausreißer nicht als Fahrtverlust zählt
     let slowest = Infinity;
     for (let j = i + 1; j < list.length; j++) {
-      const part = list.slice(Math.max(0, j - SPEED_AVG + 1), j + 1);
+      const since = list[j].t - SPEED_AVG_S * 1000 + JITTER_MS;
+      const part = list.slice(0, j + 1).filter(s => s.t > since);
       slowest = Math.min(slowest, part.reduce((a, s) => a + s.kn, 0) / part.length);
     }
     if (slowest <= (1 - SPEED_DROP) * before.kn) return { before: before.course, turn };
@@ -1036,7 +1069,9 @@ function checkRounding(t) {
   const up = upwindBearing();
   if (up === null || tack.ref === null || tack.pending) return;
   // nur bei durchgehend ausreichender Fahrt und ruhigem Kurs
-  if (tack.recent.length < BAR_AVG_S - 1) return;
+  const r = tack.recent;
+  if (!r.length || t - r[0].t < (BAR_AVG_S - 2) * 1000 - JITTER_MS) return;
+  if (r.some((s, i) => i && s.t - r[i - 1].t > MAX_STEP_S * 1000)) return;
   const mean = meanCourse(tack.recent);
   if (tack.recent.some(s => Math.abs(angleDiff(s.c, mean)) > STEADY_SPREAD / 2)) return;
   const off = Math.abs(angleDiff(barCourse(0, t), up));
@@ -1274,6 +1309,7 @@ function renderShift(course) {
 function setRace(on) {
   gps.race = on;
   gps.peekUntil = 0;
+  syncWakeLock();
   renderDist();
 }
 
@@ -1394,6 +1430,36 @@ function stopTicking() {
   timer.tickId = null;
 }
 
+// Nur der Zeitpunkt des Startsignals muss einen Neustart überleben
+// (iOS beendet Apps im Hintergrund ohne Vorwarnung).
+function saveTimer() {
+  try {
+    if (timer.state === 'running') localStorage.setItem(TIMER_KEY, JSON.stringify({ zeroAt: timer.zeroAt }));
+    else localStorage.removeItem(TIMER_KEY);
+  } catch (e) {}
+}
+
+function restoreTimer() {
+  let zeroAt;
+  try { zeroAt = JSON.parse(localStorage.getItem(TIMER_KEY)).zeroAt; } catch (e) { return; }
+  const ms = zeroAt - Date.now();
+  if (!Number.isFinite(ms) || ms > MAX_SECONDS * 1000 || ms <= AUTO_STOP_AFTER * 1000) {
+    try { localStorage.removeItem(TIMER_KEY); } catch (e) {}
+    return;
+  }
+  const rem = toSeconds(ms);
+  Object.assign(timer, { state: 'running', zeroAt, remaining: rem, postStart: rem <= 0 });
+  timer.fired.clear();
+  realignSignals(rem);
+  renderTime(rem);
+  if (timer.postStart) setRace(true); else syncWakeLock();
+  updateButtons();
+  startTicking();
+  setStatus('Timer läuft weiter – für Ton einmal tippen');
+  // Sprache darf erst nach einem Fingertipp wieder sprechen
+  document.addEventListener('click', unlockSpeech, { once: true, capture: true });
+}
+
 // ═══════════════════════════════════════════════════════════
 // CONTROLS
 // ═══════════════════════════════════════════════════════════
@@ -1406,7 +1472,6 @@ function handleMain() {
 function startTimer() {
   unlockAudio();
   unlockSpeech();
-  requestWakeLock();
 
   timer.state     = 'running';
   timer.zeroAt    = Date.now() + timer.idleRem * 1000;
@@ -1416,6 +1481,8 @@ function startTimer() {
   realignSignals(timer.remaining); // bei Start auf 3:00: 5- und 4-Min-Signal still als erledigt
 
   updateButtons();
+  saveTimer();
+  syncWakeLock();
   setStatus('Sequenz läuft – bei jedem Signal ggf. Sync');
   startTicking();
   checkSignals(timer.remaining);   // Signal genau zur Startzeit (z. B. Warnsignal bei 5:00) sofort
@@ -1436,6 +1503,7 @@ function adjustTime(delta) {
   const nextMs = remainingMs() + delta * 1000;
   if (nextMs < 1000 || nextMs > MAX_SECONDS * 1000) { setStatus('Nicht möglich'); return; }
   timer.zeroAt += delta * 1000;
+  saveTimer();
   const next = toSeconds(nextMs);
   realignSignals(next);
   timer.remaining = next;
@@ -1454,6 +1522,7 @@ function syncToNearest() {
   if (target < 60) { setStatus('Sync nur bis zum 1-Min-Signal'); return; }
 
   timer.zeroAt = Date.now() + target * 1000;
+  saveTimer();
   realignSignals(target);
   timer.remaining = target;
   renderTime(target);
@@ -1465,14 +1534,14 @@ function syncToNearest() {
 function finishTimer() {
   stopTicking();
   timer.state = 'done';
-  releaseWakeLock();
+  saveTimer();
+  syncWakeLock();
   updateButtons();
   setStatus('Beendet – Reset für neuen Start');
 }
 
 function resetTimer() {
   stopTicking();
-  releaseWakeLock();
   timer.state     = 'idle';
   timer.zeroAt    = null;
   timer.idleRem   = TOTAL_SECONDS;
@@ -1481,6 +1550,8 @@ function resetTimer() {
   gps.race        = false;
   gps.peekUntil   = 0;
   tackReset();
+  saveTimer();
+  syncWakeLock();
   timer.fired.clear();
   SEQUENCE.forEach(ph => markDot(ph, false));
   setStripe(null);
@@ -1549,6 +1620,7 @@ loadTheme();
 checkPwaMode();
 loadPersistedLine();
 updateButtons();
+restoreTimer();
 startGpsWatch();
 setInterval(renderDist, 100);   // flüssige Anzeige zwischen den GPS-Meldungen
 registerServiceWorker();

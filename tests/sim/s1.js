@@ -1,0 +1,15 @@
+out('--- D x loss (5 kn, 90°)');
+for(const D of [5,6,8,10,12]) for(const loss of [.3,.35,.4,.5,.6]) stats(`D${D} loss${loss*100}`,{D,loss},40);
+out('--- speed x angle (D8 loss45)');
+for(const kn of [3,4,5,7]) for(const ang of [70,75,80,90,100,110]) stats(`kn${kn} ang${ang}`,{kn,ang},40);
+out('--- conditions (D8 loss45 90°)');
+stats('calm no-noise',{o:{wave:0,wkn:0,pos:0,dsp:0,dhd:0}});
+stats('baseline',{});
+stats('big waves ±12',{o:{wave:12,wkn:.5}});
+stats('no doppler',{o:{dopp:false}});
+stats('jitter ±300ms',{o:{jit:300}});
+stats('0.5Hz',{o:{hz:.5}});
+stats('5Hz',{o:{hz:5}});
+stats('slow recovery 25s',{t:{rec:25}});
+stats('no overshoot',{t:{over:0}});
+stats('overshoot 20',{t:{over:20}});

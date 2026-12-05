@@ -551,9 +551,90 @@ async function runTests() {
       E('resetTimer()');
     }
 
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // ════════════════ NEUSTART, BILDSCHIRM, LINIENALTER, GPS-TAKT ════════════════
+    section('Neustart der App');
+    {
+      const KEY = 'starttimer_timer_v1', saved = () => w.localStorage.getItem(KEY);
+      // Neustart nachstellen: Zustand im Speicher wie frisch geladen, Speicher bleibt
+      const reboot = (away = 0) => { E("timer.state='idle'; timer.zeroAt=null; timer.idleRem=timer.remaining=300; timer.postStart=false; timer.fired.clear(); SEQUENCE.forEach(p=>markDot(p,false)); gps.race=false; renderTime(300); updateButtons(); renderDist()"); w.__now += away; clearRec(); E('restoreTimer()'); };
+      E('resetTimer()'); E('App.handleMain()'); step(100000); reboot(20000);
+      check('Sequenz läuft nach Neustart weiter', E('timer.state')==='running' && time()==='3:00' && $('btn-main').textContent==='Sync', time()+' '+E('timer.state'));
+      check('Verpasste Signale gelten still als erledigt', E('timer.fired.has(240) && !timer.fired.has(60)') && !signalTones().length, signalTones());
+      check('Hinweis: für Ton einmal tippen', /tippen/.test($('status-strip').textContent), $('status-strip').textContent);
+      w.__spoken.length = 0; let unlocked = 0; w.speechSynthesis.speak = u => { if (!u.text) unlocked++; else w.__spoken.push(u.text); };
+      $('status-strip').click(); $('status-strip').click();
+      check('Erster Tipp schaltet die Sprache wieder frei', unlocked===1, unlocked);
+      clearRec(); step(120000);
+      check('Nächstes Signal ertönt', w.__tones.includes(440), w.__tones);
+      E('resetTimer()'); E('App.handleMain()'); step(50300); E('App.handleMain()'); reboot();
+      check('Sync bleibt nach Neustart', E('remainingMs()')===240000, E('remainingMs()'));
+      E('App.adjustTime(60)'); reboot();
+      check('+1 Min bleibt nach Neustart', E('remainingMs()')===300000, E('remainingMs()'));
+      reboot(400000);
+      check('Neustart nach dem Start: Rennen läuft, Race-Ansicht', E('timer.postStart') && time()==='-1:40' && $('btn-view').textContent==='Linie' && $('btn-main').disabled, time());
+      reboot(3600000);
+      check('Über 1 h nach dem Start: nichts wiederherstellen', E('timer.state')==='idle' && time()==='5:00' && saved()===null, E('timer.state')+' '+saved());
+      E('App.handleMain()'); E('resetTimer()');
+      check('Reset löscht den gespeicherten Start', saved()===null, saved());
+      w.localStorage.setItem(KEY, 'kaputt'); reboot();
+      check('Kaputter Speicher wird ignoriert', E('timer.state')==='idle');
+      w.localStorage.removeItem(KEY);
+    }
+
+    section('Bildschirm anlassen');
+    {
+      let held = 0, asked = 0;
+      Object.defineProperty(w.navigator, 'wakeLock', { configurable: true, value: { request: async () => { asked++; held++; let off; return { release: async () => { held--; off && off(); }, addEventListener: (n, f) => off = f }; } } });
+      E('infra.wakeLock=null; infra.lockPending=false; resetTimer()'); await sleep(20);
+      check('Start-Ansicht ohne Timer: keine Sperre', held===0, held);
+      E('setRace(true)'); E('setRace(true)'); await sleep(20);
+      check('Race ohne Timer: genau eine Sperre', held===1 && asked===1, held+'/'+asked);
+      E('setRace(false)'); await sleep(20);
+      check('Zurück zur Linie ohne Timer: freigegeben', held===0, held);
+      E('App.handleMain()'); await sleep(20);
+      check('Timer läuft: Sperre', held===1, held);
+      w.__now += 301000; E('tick()'); w.__now += 3600000; E('tick()'); await sleep(20);
+      check('Rennen über 1 h in Race: Sperre bleibt', E('timer.state')==='done' && held===1, held);
+      E('resetTimer()'); await sleep(20);
+      check('Reset: Sperre frei', held===0, held);
+    }
+
+    section('Alter der Linie');
+    {
+      const H = 3600000, KEY = 'starttimer_line_v3';
+      const load = () => E('gps.ptPin=null; gps.ptBoat=null; loadPersistedLine()');
+      kfReset(); for (let i = 0; i < 5; i++) fix(0, -30, { speed: 0, heading: -1 });
+      E('App.pingPoint("pin"); App.pingPoint("boat")');
+      w.__now += 11 * H; load();
+      check('Nach 11 h noch da', E('!!gps.ptPin && !!gps.ptBoat'));
+      w.__now += 2 * H; load();
+      check('Nach 13 h verworfen, mit Hinweis', E('!gps.ptPin && !gps.ptBoat') && /12 Stunden/.test($('status-strip').textContent) && !$('btn-pin').classList.contains('pinged'), $('status-strip').textContent);
+      w.localStorage.setItem(KEY, JSON.stringify({ pin:{lat:54,lng:10,sigma:2}, boat:null })); load();
+      check('Linie ohne Zeitstempel wird verworfen', E('!gps.ptPin'));
+      w.localStorage.setItem(KEY, JSON.stringify({ pin:{lat:54,lng:10,sigma:2,at:w.__now-13*H}, boat:{lat:54,lng:10.001,sigma:2,at:w.__now} })); load();
+      check('Jedes Ende hat sein eigenes Alter', E('!gps.ptPin && !!gps.ptBoat'));
+      E(`gps.ptPin={lat:54,lng:10,sigma:2,at:Date.now()}`); w.__now += 13 * H;
+      w.document.dispatchEvent(new w.Event('visibilitychange'));
+      check('Offen gebliebene App: beim Zurückkehren verworfen', E('!gps.ptPin && !gps.ptBoat'));
+      E('clearLine(); resetTimer()');
+    }
+
+    section('Anderer GPS-Takt');
+    for (const ms of [500, 1000, 2000]) {
+      const go = (c, kn, sec) => { for (let i = 0; i < sec * 1000 / ms; i++) E(`tackAddSample(${tt += ms}, ${c}, ${kn})`); };
+      reset0(); tt += 100000; go(315,5,20); go(0,3,4); go(45,3,4); go(45,5,20);
+      check(`Alle ${ms} ms: Wende erkannt`, near(ref(),45) && side()==='port', ref()+' '+side());
+      reset0(); tt += 100000; go(315,5,20); go(0,5,4); go(45,5,24);
+      check(`Alle ${ms} ms: ohne Fahrtverlust keine Wende`, ref()===null, ref());
+      reset0(); line(); tt += 100000; go(315,5,20); go(0,3,4); go(45,3,4); go(45,5,20); go(105,5,4); go(170,5,30);
+      check(`Alle ${ms} ms: Luvtonne misst neu`, near(ref(),170) && E('tack.down'), ref()+' '+E('tack.down'));
+    }
+    E('resetTimer(); gps.ptPin=null; gps.ptBoat=null');
+
     // ════════════════ PRÜFBEFUNDE ════════════════
     section('Prüfbefunde');
-    const d = w.document, sleep = ms => new Promise(r => setTimeout(r, ms));
+    const d = w.document;
     const ptr = (el, type, id = 1) => el.dispatchEvent(new w.PointerEvent(type, { pointerId: id, button: 0, bubbles: true }));
     const key = (el, type, k) => el.dispatchEvent(new w.KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
     const reset = $('btn-reset'), clear = d.querySelector('.btn-clear-line');

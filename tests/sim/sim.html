@@ -1,0 +1,70 @@
+<!DOCTYPE html><meta charset="utf-8"><title>sim</title><pre id="out"></pre><iframe id="app" style="width:390px;height:700px"></iframe>
+<script>
+fetch('../test.html').then(r=>r.text()).then(t=>{
+ let pre=t.split('const PRELUDE = `')[1].split('`;\nlocalStorage')[0].replace(/<\\\//g,'</').replace('<base href="../">','<base href="../../">');
+ fetch('../../index.html').then(r=>r.text()).then(h=>{const f=document.getElementById('app');f.onload=run;f.srcdoc=h.replace('<head>','<head>'+pre);});
+});
+const out=s=>document.getElementById('out').textContent+=s+'\n';
+let w,E,seed=1;
+const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+const gauss=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd());
+const LAT=54.35,LNG=10.15,M=6371000*Math.PI/180,ML=M*Math.cos(LAT*Math.PI/180);
+const ad=(a,b)=>{let d=((a-b)%360+360)%360;return d>180?d-360:d;};
+const sm=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+const OPT={wave:6,per:6,wkn:.25,pos:2.5,dsp:.2,dhd:4,hz:1,jit:0,dopp:true};
+let B;
+function boat(h,kn,o={}){
+ E('kf.ax=null;kf.ay=null;kf.t=null;kf.origin=null;kf.rejects=0;tackReset()');
+ B={h,kn,x:0,y:0,t:0,ex:0,ey:0,next:0,o:{...OPT,...o},ph:rnd()*7,log:[],lastP:null,v:kn};
+}
+function step(h,kn,gap){ // 0.1 s of truth
+ const o=B.o,dt=.1;B.t+=dt;
+ const wh=h+o.wave*Math.sin(2*Math.PI*B.t/o.per+B.ph), wk=Math.max(0,kn+(kn>.5?o.wkn*Math.sin(2*Math.PI*B.t/(o.per*1.3)):0));
+ const v=wk/1.94384,r=wh*Math.PI/180;B.x+=v*Math.sin(r)*dt;B.y+=v*Math.cos(r)*dt;
+ if(B.t<B.next-1e-9)return;
+ B.next+=1/o.hz;
+ if(gap)return;
+ // slowly wandering position error
+ const a=Math.exp(-1/(o.hz*20)),q=Math.sqrt(1-a*a)*o.pos;B.ex=a*B.ex+q*gauss();B.ey=a*B.ey+q*gauss();
+ const nx=B.x+B.ex+.5*gauss(),ny=B.y+B.ey+.5*gauss();
+ const ts=Math.round(1e6+B.t*1000+(o.jit?(rnd()*2-1)*o.jit:0));w.__now=ts;
+ const sp=Math.max(0,v+o.dsp*gauss()),hd=(wh+o.dhd*gauss()*(v<1?4:1)+720)%360;
+ w.__gpsCb({coords:{latitude:LAT+ny/M,longitude:LNG+nx/ML,accuracy:5,speed:o.dopp?sp:null,heading:o.dopp?hd:null},timestamp:ts});
+ const s=E('({at:tack.pending&&tack.pending.at,before:tack.pending&&tack.pending.before,ref:tack.ref,side:tack.side,c:estimateAt(Date.now()).course,k:estimateAt(Date.now()).speed*MS_TO_KN})');
+ if(s.at&&s.at!==B.lastP){B.log.push({t:B.t,type:'det',before:s.before});B.lastP=s.at;}
+ if(s.ref!==null&&s.ref!==B.lastRef)B.log.push({t:B.t,type:'ref',ref:s.ref,side:s.side});
+ B.lastRef=s.ref;B.s=s;
+}
+// segments
+function hold(sec,kn,gap){for(let i=0;i<sec*10;i++){ if(kn!==undefined){B.kn+= (kn-B.kn)*.02;} step(B.h,B.kn,gap);}}
+// turn by ang (signed) in D s, speed dips by loss, recovers over rec s
+function turn(ang,D,loss,o={}){
+ const h0=B.h,k0=B.kn,over=(o.over??8)*Math.sign(ang),rec=o.rec??12;
+ const total=D+rec;
+ for(let i=1;i<=total*10;i++){const t=i/10;
+  let h=h0+(ang+over)*sm(t/D); if(t>D)h-=over*sm((t-D)/4);
+  const tm=.75*D; const k= t<tm? k0*(1-loss*sm(t/tm)) : k0*(1-loss*(1-sm((t-tm)/(total-tm))));
+  B.kn=k;step(h,k,o.gap&&t>=o.gap[0]&&t<o.gap[1]);}
+ B.h=(h0+ang+720)%360;B.kn=k0;
+}
+function tackRun(p){
+ const {ang=90,D=8,loss=.45,kn=5,h=315,o={},t={}}=p; const dir=p.dir??1;
+ boat(h,kn,o);hold(30);const t0=B.t;turn(ang*dir,D,loss,t);const target=B.h;hold(25);
+ const det=B.log.filter(e=>e.type==='det'),ref=B.log.filter(e=>e.type==='ref');
+ const last=B.s.ref;
+ return {det:det.length,ndet:det.length,bErr:det.length?ad(det[0].before,h):null,ok:last!==null,rErr:last!==null?ad(last,target):null,side:B.s.side,sideOk:B.s.side===(dir>0?'port':'stbd'),tRef:ref.length?ref[ref.length-1].t-t0:null,log:B.log};
+}
+function stats(name,p,n=60){
+ let det=0,ok=0,wrong=0,e=[],be=[];
+ for(let i=0;i<n;i++){seed=1000+i*7919;rnd();rnd();const r=tackRun({...p,dir:i%2?1:-1,h:i%2?315:45});
+  if(r.det)det++;if(r.ok){ok++;if(!r.sideOk)wrong++;e.push(Math.abs(r.rErr));}if(r.bErr!==null)be.push(Math.abs(r.bErr));}
+ e.sort((a,b)=>a-b);be.sort((a,b)=>a-b);const q=(a,f)=>a.length?a[Math.floor(f*(a.length-1))].toFixed(0):'-';
+ out(`${name}: det ${Math.round(det/n*100)}% ref ${Math.round(ok/n*100)}% wrongSide ${wrong} | refErr med ${q(e,.5)} p95 ${q(e,.95)} max ${q(e,1)} | beforeErr med ${q(be,.5)} p95 ${q(be,.95)}`);
+}
+async function run(){
+ w=document.getElementById('app').contentWindow;E=s=>w.eval(s);
+ try{ const [file,sec]=(location.hash.slice(1)||'s1.js').split(':'); window.SEC=sec||'x';
+   await (await fetch(file)).text().then(c=>eval(c)); }catch(e){out('ERR '+e.stack)}
+ document.title='done';
+}
+</script>
