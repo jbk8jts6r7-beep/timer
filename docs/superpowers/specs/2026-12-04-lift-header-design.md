@@ -56,3 +56,6 @@ Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° 
   Wind, von einer Seite von "unten" auf die andere; kein Fahrtverlust nötig.
 - Referenz wie auf der Kreuz. Grün = gut für den Segler (vor dem Wind: Header).
 - Tonne gerundet (mehr als 10° hinter quer zum Wind): Referenz löschen.
+
+- Nutzerwunsch 2026-12-05: Über 25° bleibt der Balken voll stehen, auch über 40°
+  (ersetzt das Ausblenden).

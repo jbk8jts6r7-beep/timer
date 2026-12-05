@@ -450,8 +450,8 @@ async function runTests() {
     check('Steuerbord, Header: rot nach links', fill().className==='header' && leftOf(), fill().className);
     show(41);
     check('4°: nur Mittellinie', !bar().hidden && rect(fill()).width === 0);
-    show(19);
-    check('26°: ausgeblendet', bar().hidden);
+    show(0);
+    check('45°: Balken bleibt voll stehen', !bar().hidden && Math.abs(half() - 1) < 0.03, half());
     show(35, 1.5);
     check('Unter 2 kn: ausgeblendet', bar().hidden);
     show(35); w.__now += 6000; E('renderDist()');

@@ -337,7 +337,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
-  <div id="version">04.12. 23:57</div>
+  <div id="version">05.12. 11:20</div>
 </div>
 
 <script>
@@ -772,7 +772,7 @@ const BAR_AVG_S     = 5;      // s: Kurs für den Balken mitteln
 const SETTLE_S      = 10;     // s warten nach der Wende
 const MEASURE_S     = 5;      // s Kurs mitteln = Referenz
 const SHIFT_MIN     = 5;      // °: darunter nur Mittellinie
-const SHIFT_MAX     = 25;     // °: voller Ausschlag, darüber ausgeblendet
+const SHIFT_MAX     = 25;     // °: voller Ausschlag, darüber bleibt der Balken voll
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
@@ -1173,14 +1173,14 @@ function renderRace(est, stale) {
 function renderShift(course) {
   const deg = course === null ? null : liftDegrees(course);
   const n = deg === null ? null : Math.round(deg);
-  dom.shiftBar.hidden = n === null || Math.abs(n) > SHIFT_MAX;
+  dom.shiftBar.hidden = n === null;
   if (dom.shiftBar.hidden) return;
   const small = Math.abs(n) < SHIFT_MIN;
   dom.shiftFill.className = small ? '' : n > 0 ? 'lift' : 'header';
   const right = angleDiff(course, tack.ref) > 0;   // Kurs nach rechts gedreht
   dom.shiftFill.style.left  = right ? '50%' : 'auto';
   dom.shiftFill.style.right = right ? 'auto' : '50%';
-  dom.shiftFill.style.width = small ? '0' : (Math.abs(n) / SHIFT_MAX * 50) + '%';
+  dom.shiftFill.style.width = small ? '0' : (Math.min(Math.abs(n), SHIFT_MAX) / SHIFT_MAX * 50) + '%';
   dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher' : ((n > 0) !== tack.down ? 'Lift ' : 'Header ') + Math.abs(n) + ' Grad');
 }
 
