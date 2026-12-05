@@ -113,9 +113,13 @@
       color: var(--muted);
     }
 
-    /* iOS zeichnet unter der Statusleiste noch ein Stück weich. Auf Geräten mit
-       oberem Rand (Notch, Dynamic Island) deshalb Abstand halten, sonst 0. */
-    #block-timer { margin-top: min(env(safe-area-inset-top, 0px), 28px); }
+    /* iOS zeichnet den oberen Rand der Home-Bildschirm-App weich und meldet
+       dabei safe-area-inset-top = 0. Deshalb dort fester Abstand (nur iOS). */
+    @supports (-webkit-touch-callout: none) {
+      @media (display-mode: standalone) and (orientation: portrait) {
+        #block-timer { margin-top: 34px; }
+      }
+    }
 
     #btn-theme {
       position: absolute; top: 4px; right: 16px; min-width: 56px; min-height: 44px;
