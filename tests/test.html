@@ -427,6 +427,16 @@ async function runTests() {
     pd($('disp-course'),'pointerdown'); await nap(950); pd($('disp-course'),'pointerup'); $('disp-course').click();
     check('Kurs gedrückt halten löscht die Referenz', ref()===null && !$('disp-course').hidden, ref());
 
+    // Langsam / stehen: der GPS-Kurs ist dann Zufall und darf nichts umschalten
+    const beat = () => { reset0(); line(); turn(315,45); };
+    const same = () => near(ref(),45) && !E('tack.down') && !E('tack.pending');
+    beat(); leg(45,1.5,3); leg(180,1.5,40);
+    check('Treiben nach hinten (1,5 kn) schaltet nicht auf Vorwind', same(), ref()+' down='+E('tack.down'));
+    beat(); for (let i=0;i<60;i++) leg([200,150,230,170,20,140][i%6], 0.4 + (i%4)*0.4, 1);
+    check('Fast Stillstand mit springendem Kurs ändert nichts', same(), ref()+' down='+E('tack.down'));
+    reset0(); line(); leg(150,3,20); leg(210,1.4,40);
+    check('Keine Halse beim Langsamwerden', ref()===null, ref());
+
     // ════════════════ BALKEN ════════════════
     section('Lift-/Header-Balken');
     const bar = () => $('shift-bar'), fill = () => $('shift-fill');
@@ -512,6 +522,24 @@ async function runTests() {
         check(`${fw}×${fh} Linie: alle Knöpfe wieder da`, ids.every(shown), ids.filter(id => !shown(id)));
       }
       f.style.width = ''; f.style.height = ''; E('resetTimer()');
+    }
+
+    // ════════════════ ZAHLEN WEICH ZÄHLEN ════════════════
+    section('Zahlen zählen weich');
+    {
+      const set = (c, kn) => E(`kfReset({x:0,y:0}, 2, {vx:${kn/1.9438*Math.sin(c*Math.PI/180)}, vy:${kn/1.9438*Math.cos(c*Math.PI/180)}}, Date.now())`);
+      const run = (c, kn, ms) => { const out = []; for (let t = 0; t < ms; t += 100) { w.__now += 100; set(c, kn); E('renderDist()'); out.push([+$('disp-course').textContent, parseFloat($('disp-dist').textContent)]); } return out; };
+      E('resetTimer(); setRace(true)'); w.__now += 10000;
+      let o = run(350, 5, 100);
+      check('Erster Wert sofort', o[0][0]===350 && o[0][1]===5, o[0]);
+      o = run(10, 6, 5000);
+      const steps = o.map((v, i) => i ? ((v[0] - o[i-1][0] + 540) % 360) - 180 : 0);
+      check('Kurs zählt über Nord hoch, ohne Sprung', o[0][0] !== 10 && steps.every(d => d >= 0 && d <= 4), steps.join(' '));
+      check('Fahrt zählt in kleinen Schritten hoch', o[0][1] < 5.3 && o.every((v, i) => !i || (v[1] >= o[i-1][1] && v[1] - o[i-1][1] <= 0.21)), o.slice(0,8).map(v=>v[1]));
+      check('Nach 5 s angekommen', o[o.length-1][0]===10 && o[o.length-1][1]===6, o[o.length-1]);
+      o = run(100, 6, 3000);
+      check('Große Drehung: nach 3 s fast da', Math.abs(o[o.length-1][0] - 100) <= 5, o[o.length-1][0]);
+      E('resetTimer()');
     }
 
     // ════════════════ PRÜFBEFUNDE ════════════════

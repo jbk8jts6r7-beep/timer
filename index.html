@@ -772,6 +772,7 @@ const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
 const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
 const MS_TO_KN      = 3600 / 1852;
 const MIN_COURSE_KN = 1;      // darunter ist der GPS-Kurs nur Rauschen
+const SMOOTH_S      = 1;      // s: Zeitkonstante, mit der Kurs und Fahrt nachzählen
 const PEEK_MS       = 5000;   // so lange zeigt Antippen die Zeit statt des Kurses
 // Wendenerkennung und Lift/Header
 const TURN_MIN      = 70;     // °: so weit dreht eine Wende mindestens ...
@@ -963,7 +964,7 @@ function findTurn() {
     const before = steadyWindow(i, BEFORE_SPREAD);
     if (!before || before.kn <= TACK_MIN_KN) continue;
     const turn = angleDiff(now.course, before.course);
-    if (isGybe(before.course, now.course)) return { before: before.course, turn, gybe: true };
+    if (now.kn >= TACK_MIN_KN && isGybe(before.course, now.course)) return { before: before.course, turn, gybe: true };
     if (Math.abs(turn) < TURN_MIN) continue;
     // gemittelt, damit ein einzelner Ausreißer nicht als Fahrtverlust zählt
     let slowest = Infinity;
@@ -1011,7 +1012,11 @@ function isGybe(before, after) {
 // Referenz bleibt solange stehen, die Anzeige geht nie von selbst aus.
 function checkRounding(t) {
   const up = upwindBearing();
-  if (up === null || tack.ref === null || tack.pending || !tack.recent.length) return;
+  if (up === null || tack.ref === null || tack.pending) return;
+  // nur bei durchgehend ausreichender Fahrt und ruhigem Kurs
+  if (tack.recent.length < BAR_AVG_S - 1) return;
+  const mean = meanCourse(tack.recent);
+  if (tack.recent.some(s => Math.abs(angleDiff(s.c, mean)) > STEADY_SPREAD / 2)) return;
   const off = Math.abs(angleDiff(barCourse(0, t), up));
   if (tack.down ? off < 90 - ROUND_MARGIN : off > 90 + ROUND_MARGIN) {
     tack.pending = { at: t, round: true, measured: [] };
@@ -1061,7 +1066,7 @@ function tackAddSample(t, course, kn) {
   }
 
   tack.recent = tack.recent.filter(s => s.t > t - BAR_AVG_S * 1000);
-  if (kn >= MIN_COURSE_KN) tack.recent.push({ t, c: course });
+  if (kn >= TACK_MIN_KN) tack.recent.push({ t, c: course });
 
   checkRounding(t);
 
@@ -1072,7 +1077,7 @@ function tackAddSample(t, course, kn) {
   tack.samples.push({ t, c: slow ? last.c : course, kn });
   while (tack.samples[0].t < t - (TURN_MAX_S + 2 * STEADY_S) * 1000) tack.samples.shift();
 
-  if (tack.pending && !slow && t >= tack.pending.at + SETTLE_S * 1000) tack.pending.measured.push({ c: course });
+  if (tack.pending && kn >= TACK_MIN_KN && t >= tack.pending.at + SETTLE_S * 1000) tack.pending.measured.push({ c: course });
 
   const found = findTurn();
   if (found) {
@@ -1196,12 +1201,27 @@ function renderView() {
   dom.btnDown.setAttribute('aria-pressed', tack.ref !== null && tack.down);
 }
 
+// Angezeigte Werte nähern sich dem Messwert an (zählen statt springen)
+const shown = { t: 0, kn: 0, course: 0 };
+
+function smoothValues(kn, course) {
+  const now = Date.now(), dt = (now - shown.t) / 1000;
+  if (dt < 0 || dt > 2) { shown.kn = kn; shown.course = course; }   // nach Pause direkt
+  else {
+    const f = 1 - Math.exp(-dt / SMOOTH_S);
+    shown.kn += (kn - shown.kn) * f;
+    shown.course = (shown.course + angleDiff(course, shown.course) * f + 360) % 360;
+  }
+  shown.t = now;
+}
+
 // Race-Ansicht: Kurs über Grund oben, Fahrt über Grund (Knoten) unten
 function renderRace(est, stale) {
   const kn = est ? est.speed * MS_TO_KN : 0;
-  dom.course.textContent = !est || kn < MIN_COURSE_KN ? '---' : String(Math.round(est.course) % 360).padStart(3, '0');
+  if (est) smoothValues(kn, est.course); else shown.t = 0;
+  dom.course.textContent = !est || kn < MIN_COURSE_KN ? '---' : String(Math.round(shown.course) % 360).padStart(3, '0');
   dom.course.classList.toggle('weak', !!est && stale);
-  dom.dist.textContent = est ? kn.toFixed(1) : '--';
+  dom.dist.textContent = est ? shown.kn.toFixed(1) : '--';
   dom.unit.textContent = '';
   setDistCls(est && stale ? 'weak' : '');
   renderShift(est && !stale && kn >= TACK_MIN_KN ? barCourse(est.course, Date.now()) : null);
@@ -1500,7 +1520,7 @@ checkPwaMode();
 loadPersistedLine();
 updateButtons();
 startGpsWatch();
-setInterval(renderDist, 250);   // flüssige Anzeige zwischen den GPS-Meldungen
+setInterval(renderDist, 100);   // flüssige Anzeige zwischen den GPS-Meldungen
 registerServiceWorker();
 </script>
 </body>

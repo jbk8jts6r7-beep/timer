@@ -67,3 +67,6 @@ Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° 
 - Knöpfe "Kreuz"/"Vorwind": zeigen den Modus; Tippen setzt den aktuellen Kurs als Referenz.
 - Ohne Linie ist der Bug unbekannt: grauer Balken, bis eine Wende erkannt ist.
 - Tonne: neu messen statt löschen. Aus nur durch Reset oder langes Drücken.
+
+- 2026-12-05: Unter 2 kn keine Manöver- oder Tonnenerkennung. Angezeigter Kurs und
+  Fahrt zählen weich nach (Zeitkonstante 1 s).
