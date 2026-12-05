@@ -45,3 +45,14 @@ sie nach Tests auf dem Wasser leicht zu ändern sind. Tests mit simuliertem GPS.
 - Mit gesetzter Linie (Idee des Nutzers): Kurs vor und nach der Wende muss weniger
   als 90° von "oben" (senkrecht zur Linie) abweichen; der Bug folgt aus der Seite.
 - Kurs gedrückt halten löscht die Referenz (vor allem ohne Linie).
+
+## Änderung 2026-12-05 (Nutzerwunsch)
+Ersetzt den senkrechten Balken: waagerecht im Trennstreifen, wächst von der Mitte
+in die Richtung der Kursdrehung (nach links gedreht = Balken links); Farbe grün =
+Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° / 25°).
+
+## Vorwind (2026-12-05, vom Nutzer freigegeben)
+- Nur mit Startlinie. Halse: Drehung 30–110° in höchstens 12 s, beide Kurse vor dem
+  Wind, von einer Seite von "unten" auf die andere; kein Fahrtverlust nötig.
+- Referenz wie auf der Kreuz. Grün = gut für den Segler (vor dem Wind: Header).
+- Tonne gerundet (mehr als 10° hinter quer zum Wind): Referenz löschen.

@@ -133,13 +133,15 @@
     /* Über den großen Zahlen liegen, sonst fangen diese den Tipp ab */
     #btn-view, #btn-theme { z-index: 2; }
 
-    /* Lift-/Header-Balken: Mittellinie, Lift wächst nach oben, Header nach unten */
-    #shift-bar { position: absolute; left: 6px; top: 36px; bottom: 12px; width: 10px; pointer-events: none; }
+    /* Dreher-Balken im Trennstreifen: wächst von der Mitte in die Richtung,
+       in die sich der Kurs gedreht hat. Grün = Lift, rot = Header. */
+    body[data-view="race"] #phase-stripe { height: 16px; position: relative; background: var(--stripe-default) !important; }
+    #shift-bar { position: absolute; inset: 0; pointer-events: none; }
     #shift-bar[hidden] { display: none; }
-    #shift-bar::after { content: ''; position: absolute; left: -2px; right: -6px; top: 50%; height: 2px; margin-top: -1px; background: var(--text); }
-    #shift-fill { position: absolute; left: 0; right: 0; height: 0; }
-    #shift-fill.lift   { bottom: 50%; background: #007a30; }
-    #shift-fill.header { top: 50%;    background: #cc0000; }
+    #shift-bar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--text); }
+    #shift-fill { position: absolute; top: 0; bottom: 0; width: 0; }
+    #shift-fill.lift   { background: #007a30; }
+    #shift-fill.header { background: #cc0000; }
     body.night #shift-fill.lift { background: #00ee77; }
 
     .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
@@ -298,10 +300,11 @@
   <div class="dots" id="signal-dots" role="img" aria-label="Signale: 0 von 4"></div>
   <div class="big-num" id="disp-time" role="timer" aria-label="Zeit">5:00</div>
   <div class="big-num" id="disp-course" aria-label="Kurs über Grund" hidden>---</div>
-  <div id="shift-bar" role="img" hidden><i id="shift-fill"></i></div>
 </div>
 
-<div id="phase-stripe"></div>
+<div id="phase-stripe">
+  <div id="shift-bar" role="img" hidden><i id="shift-fill"></i></div>
+</div>
 
 <!-- BLOCK 2: DISTANCE -->
 <div class="block" id="block-dist">
@@ -756,6 +759,8 @@ const PEEK_MS       = 5000;   // so lange zeigt Antippen die Zeit statt des Kurs
 // Wendenerkennung und Lift/Header
 const TURN_MIN      = 70;     // °: so weit dreht eine Wende mindestens ...
 const TURN_MAX      = 110;    // °: ... und höchstens
+const GYBE_MIN      = 30;     // °: Halse (nur mit Startlinie), ohne Fahrtverlust
+const ROUND_MARGIN  = 10;     // °: so weit hinter quer zum Wind = Tonne gerundet
 const TURN_MAX_S    = 12;     // s: so schnell muss die Drehung sein
 const SPEED_DROP    = 0.30;   // dabei sinkt die Fahrt um mindestens 30 %
 const TACK_MIN_KN   = 2;      // Fahrt vor der Wende und für die Anzeige
@@ -902,10 +907,10 @@ function estimateAt(nowMs) {
 // Rechtsherum gedreht = jetzt Backbordbug, linksherum = Steuerbordbug.
 // ═══════════════════════════════════════════════════════════
 
-const tack = { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null };
+const tack = { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null, down: false };
 
 function tackReset() {
-  Object.assign(tack, { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null });
+  Object.assign(tack, { samples: [], recent: [], lastT: null, pending: null, ref: null, side: null, down: false });
 }
 
 // Kleinster Winkel von b nach a, (-180, 180], positiv = rechtsherum
@@ -941,6 +946,7 @@ function findTurn() {
     const before = steadyWindow(i, BEFORE_SPREAD);
     if (!before || before.kn <= TACK_MIN_KN) continue;
     const turn = angleDiff(now.course, before.course);
+    if (isGybe(before.course, now.course)) return { before: before.course, turn, gybe: true };
     if (Math.abs(turn) < TURN_MIN) continue;
     // gemittelt, damit ein einzelner Ausreißer nicht als Fahrtverlust zählt
     let slowest = Infinity;
@@ -968,7 +974,28 @@ function tackSide(before, after, turn) {
   const up = upwindBearing();
   if (up === null) return turn > 0 ? 'port' : 'stbd';
   if (Math.abs(angleDiff(before, up)) >= 90 || Math.abs(angleDiff(after, up)) >= 90) return null;
-  return angleDiff(after, up) > 0 ? 'port' : 'stbd';
+  return windSide(after);
+}
+
+// Rechts von "oben" = Backbordbug, links = Steuerbordbug (auch vor dem Wind)
+function windSide(course) {
+  return angleDiff(course, upwindBearing()) > 0 ? 'port' : 'stbd';
+}
+
+// Halse: beide Kurse vor dem Wind, und die Drehung geht über "unten" hinweg
+function isGybe(before, after) {
+  const up = upwindBearing();
+  if (up === null || Math.abs(angleDiff(after, before)) < GYBE_MIN) return false;
+  const a = angleDiff(before, up + 180), b = angleDiff(after, up + 180);
+  return Math.abs(a) < 90 && Math.abs(b) < 90 && a * b < 0;
+}
+
+// Tonne gerundet (Kreuz → Vorwind oder umgekehrt): alte Referenz gilt nicht mehr
+function clearAfterRounding(t) {
+  const up = upwindBearing();
+  if (up === null || tack.ref === null || !tack.recent.length) return;
+  const off = Math.abs(angleDiff(barCourse(0, t), up));
+  if (tack.down ? off < 90 - ROUND_MARGIN : off > 90 + ROUND_MARGIN) tack.ref = tack.side = null;
 }
 
 function barCourse(fallback, now) {
@@ -987,16 +1014,19 @@ function tackAddSample(t, course, kn) {
     if (p.measured.length) {
       const ref = meanCourse(p.measured);
       const turn = angleDiff(ref, p.before);
-      // Erst jetzt steht der neue Kurs fest: war es insgesamt wirklich eine Wende?
-      if (Math.abs(turn) >= TURN_MIN && Math.abs(turn) <= TURN_MAX) {
-        const side = tackSide(p.before, ref, turn);
-        if (side) { tack.ref = ref; tack.side = side; }
+      // Erst jetzt steht der neue Kurs fest: war es wirklich Wende oder Halse?
+      const gybe = isGybe(p.before, ref);
+      if (Math.abs(turn) <= TURN_MAX && (gybe || Math.abs(turn) >= TURN_MIN)) {
+        const side = gybe ? windSide(ref) : tackSide(p.before, ref, turn);
+        if (side) Object.assign(tack, { ref, side, down: gybe });
       }
     }
   }
 
   tack.recent = tack.recent.filter(s => s.t > t - BAR_AVG_S * 1000);
   if (kn >= MIN_COURSE_KN) tack.recent.push({ t, c: course });
+
+  clearAfterRounding(t);
 
   // Bei Fahrt unter 1 kn ist der Kurs nur Rauschen; die Fahrt zählt trotzdem
   const slow = kn < MIN_COURSE_KN;
@@ -1010,16 +1040,19 @@ function tackAddSample(t, course, kn) {
   const found = findTurn();
   if (found) {
     tack.pending = { at: t, before: found.before, measured: [] };
-    tack.ref = tack.side = null;
+    // Halse: alte Referenz behalten, bis die neue bestätigt ist – ein
+    // Schlenker in der Welle darf sie nicht löschen. (Anzeige ruht solange.)
+    if (!found.gybe) tack.ref = tack.side = null;
     tack.samples = [];
   }
 }
 
-// Positiv = Lift, negativ = Header, null = keine Referenz
+// Positiv = gut (Kreuz: Lift, Vorwind: Header), negativ = schlecht, null = keine Referenz
 function liftDegrees(course) {
-  if (tack.ref === null) return null;
+  if (tack.ref === null || tack.pending) return null;
   const d = angleDiff(course, tack.ref);
-  return tack.side === 'port' ? -d : d;
+  const lift = tack.side === 'port' ? -d : d;
+  return tack.down ? -lift : lift;   // vor dem Wind hilft der Header
 }
 
 // Die Positionsverfolgung läuft ab dem Laden der Seite durchgehend.
@@ -1134,17 +1167,21 @@ function renderRace(est, stale) {
   dom.dist.textContent = est ? kn.toFixed(1) : '--';
   dom.unit.textContent = '';
   setDistCls(est && stale ? 'weak' : '');
-  renderShift(!dom.course.hidden && est && !stale && kn >= TACK_MIN_KN ? liftDegrees(barCourse(est.course, Date.now())) : null);
+  renderShift(!dom.course.hidden && est && !stale && kn >= TACK_MIN_KN ? barCourse(est.course, Date.now()) : null);
 }
 
-function renderShift(deg) {
+function renderShift(course) {
+  const deg = course === null ? null : liftDegrees(course);
   const n = deg === null ? null : Math.round(deg);
   dom.shiftBar.hidden = n === null || Math.abs(n) > SHIFT_MAX;
   if (dom.shiftBar.hidden) return;
   const small = Math.abs(n) < SHIFT_MIN;
   dom.shiftFill.className = small ? '' : n > 0 ? 'lift' : 'header';
-  dom.shiftFill.style.height = small ? '0' : (Math.abs(n) / SHIFT_MAX * 50) + '%';
-  dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher' : (n > 0 ? 'Lift ' : 'Header ') + Math.abs(n) + ' Grad');
+  const right = angleDiff(course, tack.ref) > 0;   // Kurs nach rechts gedreht
+  dom.shiftFill.style.left  = right ? '50%' : 'auto';
+  dom.shiftFill.style.right = right ? 'auto' : '50%';
+  dom.shiftFill.style.width = small ? '0' : (Math.abs(n) / SHIFT_MAX * 50) + '%';
+  dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher' : ((n > 0) !== tack.down ? 'Lift ' : 'Header ') + Math.abs(n) + ' Grad');
 }
 
 function setRace(on) {
