@@ -140,6 +140,11 @@
     #shift-bar[hidden] { display: none; }
     #shift-bar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--text); }
     #shift-fill { position: absolute; top: 0; bottom: 0; width: 0; }
+    /* Skala: ein Strich je 5° (25° je Seite = 10 % der Breite), über dem Balken */
+    #shift-bar::before {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; z-index: 1;
+      background: repeating-linear-gradient(to right, var(--text) 0 1px, transparent 1px calc((100% - 1px) / 10));
+    }
     #shift-fill.lift   { background: #007a30; }
     #shift-fill.header { background: #cc0000; }
     body.night #shift-fill.lift { background: #00ee77; }
@@ -793,7 +798,7 @@ const BAR_AVG_S     = 5;      // s: Kurs für den Balken mitteln
 const SETTLE_S      = 10;     // s warten nach der Wende
 const MEASURE_S     = 5;      // s Kurs mitteln = Referenz
 const SHIFT_MIN     = 5;      // °: darunter nur Mittellinie
-const SHIFT_MAX     = 40;     // °: voller Ausschlag, darüber bleibt der Balken voll
+const SHIFT_MAX     = 25;     // °: voller Ausschlag, darüber bleibt der Balken voll
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 

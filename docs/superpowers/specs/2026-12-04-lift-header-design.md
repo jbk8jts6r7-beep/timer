@@ -70,3 +70,4 @@ Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° 
 
 - 2026-12-05: Unter 2 kn keine Manöver- oder Tonnenerkennung. Angezeigter Kurs und
   Fahrt zählen weich nach (Zeitkonstante 1 s).
+- Nutzerwunsch 2026-12-05: Balkenende bei 25° (bleibt darüber voll); kleine Skala je 5°.

@@ -447,13 +447,15 @@ async function runTests() {
     const leftOf = () => Math.abs(rect(fill()).right - mid()) < 2, rightOf = () => Math.abs(rect(fill()).left - mid()) < 2;
     show(35);   // Backbordbug (Referenz 045), Kurs nach links gedreht = Lift
     check('Backbord, Lift 10°: grün nach links', !bar().hidden && fill().className==='lift' && leftOf(), fill().className);
-    check('Lift 10°: 25 % der halben Breite', Math.abs(half() - 0.25) < 0.03, half());
+    check('Lift 10°: 40 % der halben Breite', Math.abs(half() - 0.4) < 0.03, half());
     check('Balken liegt im Trennstreifen', bar().parentElement.id==='phase-stripe' && rect(bar()).height >= 12 && rect(bar()).width > 300, JSON.stringify(rect(bar())));
     check('Balken beschriftet', bar().getAttribute('aria-label')==='Lift 10 Grad', bar().getAttribute('aria-label'));
+    const tick = w.getComputedStyle(bar(), '::before');
+    check('Skala: Striche in 5°-Schritten', tick.backgroundImage.includes('repeating-linear-gradient') && parseFloat(tick.height) > 0 && parseFloat(tick.height) < rect(bar()).height, tick.backgroundImage);
     show(55);
     check('Backbord, Header 10°: rot nach rechts', fill().className==='header' && rightOf(), fill().className);
     show(25);
-    check('Lift 20°: Balken doppelt so groß', Math.abs(half() - 0.5) < 0.03, half());
+    check('Lift 20°: Balken doppelt so groß', Math.abs(half() - 0.8) < 0.03, half());
     const stbd = c => { show(c); E("tack.side='stbd'; renderDist()"); };
     stbd(55);
     check('Steuerbord, Lift: grün nach rechts', fill().className==='lift' && rightOf(), fill().className);
@@ -462,7 +464,7 @@ async function runTests() {
     show(41);
     check('4°: nur Mittellinie', !bar().hidden && rect(fill()).width === 0);
     show(15);
-    check('30°: noch nicht voll', Math.abs(half() - 0.75) < 0.03, half());
+    check('30°: schon voll (Ende bei 25°)', Math.abs(half() - 1) < 0.03, half());
     show(0);
     check('45°: Balken bleibt voll stehen', !bar().hidden && Math.abs(half() - 1) < 0.03, half());
     show(35, 1.5);
@@ -487,7 +489,7 @@ async function runTests() {
     check('Kreuz getippt: Referenz = aktueller Kurs', act()==='btn-up' && near(ref(),35) && side()===null, ref()+' '+side());
     const turnTo = c => { E(`kfReset({x:0,y:0}, 2, {vx:${2.6*Math.sin(c*Math.PI/180)}, vy:${2.6*Math.cos(c*Math.PI/180)}}, Date.now()); tack.recent=[]; renderDist()`); };
     turnTo(55);
-    check('Ohne Linie: grauer Balken in Drehrichtung', fill().className==='unknown' && rightOf() && Math.abs(half()-0.5)<0.03, fill().className+' '+half());
+    check('Ohne Linie: grauer Balken in Drehrichtung', fill().className==='unknown' && rightOf() && Math.abs(half()-0.8)<0.03, fill().className+' '+half());
     E(`gps.ptPin=${JSON.stringify(geo(-50,0))}; gps.ptBoat=${JSON.stringify(geo(50,0))}`);
     turnTo(35); $('btn-up').click(); turnTo(25);
     check('Mit Linie: nach Tipp gleich farbig', side()==='port' && fill().className==='lift', side()+' '+fill().className);
