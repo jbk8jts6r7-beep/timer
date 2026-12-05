@@ -772,7 +772,10 @@ const MAX_EXTRAP_S  = 3;      // höchstens 3 s in die Zukunft rechnen
 const STALE_MS      = 5000;   // älter = "GPS-Signal verloren"
 const MS_TO_KN      = 3600 / 1852;
 const MIN_COURSE_KN = 1;      // darunter ist der GPS-Kurs nur Rauschen
-const SMOOTH_S      = 1;      // s: Zeitkonstante, mit der Kurs und Fahrt nachzählen
+const SMOOTH_S      = 1;      // s: Zeitkonstante bei kleinen Änderungen (weich zählen)
+const FAST_S        = 0.25;   // s: bei großen Änderungen (Wende, Halse) schnell nachziehen
+const BIG_COURSE    = 10;     // ° Abstand zum Messwert: ab hier "große Änderung"
+const BIG_KN        = 1.2;    // kn: ebenso für die Fahrt
 const PEEK_MS       = 5000;   // so lange zeigt Antippen die Zeit statt des Kurses
 // Wendenerkennung und Lift/Header
 const TURN_MIN      = 70;     // °: so weit dreht eine Wende mindestens ...
@@ -1208,9 +1211,10 @@ function smoothValues(kn, course) {
   const now = Date.now(), dt = (now - shown.t) / 1000;
   if (dt < 0 || dt > 2) { shown.kn = kn; shown.course = course; }   // nach Pause direkt
   else {
-    const f = 1 - Math.exp(-dt / SMOOTH_S);
-    shown.kn += (kn - shown.kn) * f;
-    shown.course = (shown.course + angleDiff(course, shown.course) * f + 360) % 360;
+    const step = big => 1 - Math.exp(-dt / (big ? FAST_S : SMOOTH_S));
+    const turn = angleDiff(course, shown.course);
+    shown.kn += (kn - shown.kn) * step(Math.abs(kn - shown.kn) > BIG_KN);
+    shown.course = (shown.course + turn * step(Math.abs(turn) > BIG_COURSE) + 360) % 360;
   }
   shown.t = now;
 }

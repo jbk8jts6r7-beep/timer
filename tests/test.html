@@ -537,8 +537,12 @@ async function runTests() {
       check('Kurs zählt über Nord hoch, ohne Sprung', o[0][0] !== 10 && steps.every(d => d >= 0 && d <= 4), steps.join(' '));
       check('Fahrt zählt in kleinen Schritten hoch', o[0][1] < 5.3 && o.every((v, i) => !i || (v[1] >= o[i-1][1] && v[1] - o[i-1][1] <= 0.21)), o.slice(0,8).map(v=>v[1]));
       check('Nach 5 s angekommen', o[o.length-1][0]===10 && o[o.length-1][1]===6, o[o.length-1]);
-      o = run(100, 6, 3000);
-      check('Große Drehung: nach 3 s fast da', Math.abs(o[o.length-1][0] - 100) <= 5, o[o.length-1][0]);
+      o = run(100, 6, 1500);
+      check('Große Drehung (90°): nach 1,5 s fast da', Math.abs(o[o.length-1][0] - 100) <= 5, o[o.length-1][0]);
+      o = run(100, 2.5, 1500);
+      check('Große Fahrtänderung kommt auch schnell', Math.abs(o[o.length-1][1] - 2.5) <= 0.4, o[o.length-1][1]);
+      run(100, 6, 5000); o = run(106, 6.4, 500);
+      check('Kleine Änderung bleibt weich', o[4][0] < 104 && o[4][1] < 6.3, o[4]);
       E('resetTimer()');
     }
 
