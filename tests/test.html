@@ -561,7 +561,13 @@ async function runTests() {
     check('Reset per Tastatur (Enter halten)', E('timer.state')==='idle', E('timer.state'));
     key(reset,'keyup','Enter');
     run(); key(reset,'keydown',' '); key(reset,'keyup',' '); await sleep(950);
-    check('Reset per Tastatur: kurzes Antippen reicht nicht', E('timer.state')==='running');
+    check('Reset per Tastatur: kurzes Antippen setzt die Zeit zurück', E('timer.state')==='idle');
+    const setL = () => E(`gps.ptPin=${JSON.stringify(geo(-50,0))}; gps.ptBoat=${JSON.stringify(geo(50,0))}; persistLine()`);
+    run(); setL(); ptr(reset,'pointerdown'); ptr(reset,'pointerup'); reset.click();
+    check('Reset kurz: Zeit 5:00, Linie bleibt', E('timer.state')==='idle' && time()==='5:00' && E('!!gps.ptPin && !!gps.ptBoat'));
+    run(); setL(); ptr(reset,'pointerdown'); await sleep(950); ptr(reset,'pointerup'); reset.click();
+    check('Reset halten: Zeit und Linie weg', E('timer.state')==='idle' && time()==='5:00' && E('!gps.ptPin && !gps.ptBoat') && w.localStorage.getItem('starttimer_line_v3')===null);
+    check('Reset halten: Meldung nennt die Linie', /Linie/.test($('status-strip').textContent), $('status-strip').textContent);
 
     E('gps.ptPin = {lat:54,lng:10,sigma:2}'); clear.click();
     check('Löschen: einfaches Tippen behält die Linie', E('gps.ptPin') !== null);

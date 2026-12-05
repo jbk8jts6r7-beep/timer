@@ -349,7 +349,7 @@
     <button class="btn mode-start" id="btn-main" onclick="App.handleMain()">Start</button>
     <button class="btn btn-adj" id="btn-minus1" onclick="App.adjustTime(-60)">-1 Min</button>
     <button class="btn btn-adj" id="btn-plus1"  onclick="App.adjustTime(+60)">+1 Min</button>
-    <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
+    <button class="btn btn-reset" id="btn-reset">Reset<small>halten: + Linie</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
   <div id="version">05.12. 12:39</div>
@@ -1448,7 +1448,7 @@ function finishTimer() {
   timer.state = 'done';
   releaseWakeLock();
   updateButtons();
-  setStatus('Beendet – Reset gedrückt halten für neuen Start');
+  setStatus('Beendet – Reset für neuen Start');
 }
 
 function resetTimer() {
@@ -1474,38 +1474,45 @@ function resetTimer() {
 // Gedrückthalten (0,8 s) mit Finger, Maus oder Leertaste/Enter – verhindert
 // versehentliches Löschen mit nassen Fingern.
 function setupHold(btn, action, onTap) {
-  let holdTimer = null;
+  let holdTimer = null, fired = false;   // fired: das Halten hat schon ausgelöst
   const cancel = () => {
     clearTimeout(holdTimer); holdTimer = null;
     btn.classList.remove('holding');
   };
   const start = () => {
     cancel();                       // zweiter Finger: nie zwei Countdowns
+    fired = false;
     btn.classList.add('holding');
-    holdTimer = setTimeout(() => { cancel(); action(); }, RESET_HOLD_MS);
+    holdTimer = setTimeout(() => { cancel(); fired = true; action(); }, RESET_HOLD_MS);
   };
   const isKey = e => e.key === ' ' || e.key === 'Enter';
   btn.addEventListener('pointerdown', e => { e.preventDefault(); if (e.button <= 0) start(); });
   ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(ev => btn.addEventListener(ev, cancel));
   btn.addEventListener('keydown', e => { if (isKey(e)) { e.preventDefault(); if (!e.repeat) start(); } });
-  btn.addEventListener('keyup', e => { if (isKey(e)) { e.preventDefault(); cancel(); } });
-  btn.addEventListener('click', onTap);
+  btn.addEventListener('keyup', e => {
+    if (!isKey(e)) return;
+    e.preventDefault();
+    const tapped = holdTimer !== null;
+    cancel();
+    if (tapped) onTap(e);
+  });
+  // Nach ausgelöstem Halten ist das folgende "click" kein Antippen
+  btn.addEventListener('click', e => { if (fired) { e.stopPropagation(); fired = false; return; } onTap(e); });
   btn.addEventListener('contextmenu', e => e.preventDefault());
 }
 
+// Reset: kurz = nur Zeit, gedrückt halten = Zeit und Startlinie
 setupHold(dom.btnReset,
-  () => { resetTimer(); playTone(440, 0.25, 0.5); },
-  () => { if (timer.state !== 'idle') setStatus('Zum Zurücksetzen gedrückt halten'); });
+  () => { resetTimer(); clearLine(); setStatus('Zeit und Linie zurückgesetzt'); playTone(440, 0.25, 0.5); },
+  () => { resetTimer(); playTone(440, 0.15, 0.5); });
 setupHold(document.getElementById('btn-clear'),
   clearLine,
   () => setStatus('Zum Löschen der Linie gedrückt halten'));
 
 // Kurs gedrückt halten löscht die Referenz (z. B. an der Leetonne)
-let courseHeld = false;
 setupHold(dom.course,
-  () => { courseHeld = true; tackReset(); renderDist(); setStatus('Dreher-Referenz gelöscht'); playTone(440, 0.15, 0.5); },
-  e => { if (courseHeld) { e.stopPropagation(); courseHeld = false; } });
-dom.course.addEventListener('pointerdown', () => { courseHeld = false; });
+  () => { tackReset(); renderDist(); setStatus('Dreher-Referenz gelöscht'); playTone(440, 0.15, 0.5); },
+  () => {});
 
 // ═══════════════════════════════════════════════════════════
 // PUBLIC API
