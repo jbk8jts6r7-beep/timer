@@ -1456,8 +1456,8 @@ function restoreTimer() {
   updateButtons();
   startTicking();
   setStatus('Timer läuft weiter – für Ton einmal tippen');
-  // Sprache darf erst nach einem Fingertipp wieder sprechen
-  document.addEventListener('click', unlockSpeech, { once: true, capture: true });
+  // Sprache (und je nach iOS die Bildschirmsperre) erst nach einem Fingertipp
+  document.addEventListener('click', () => { unlockSpeech(); syncWakeLock(); }, { once: true, capture: true });
 }
 
 // ═══════════════════════════════════════════════════════════
