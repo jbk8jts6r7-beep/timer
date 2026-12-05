@@ -436,13 +436,13 @@ async function runTests() {
     const leftOf = () => Math.abs(rect(fill()).right - mid()) < 2, rightOf = () => Math.abs(rect(fill()).left - mid()) < 2;
     show(35);   // Backbordbug (Referenz 045), Kurs nach links gedreht = Lift
     check('Backbord, Lift 10°: grün nach links', !bar().hidden && fill().className==='lift' && leftOf(), fill().className);
-    check('Lift 10°: 40 % der halben Breite', Math.abs(half() - 0.4) < 0.03, half());
+    check('Lift 10°: 25 % der halben Breite', Math.abs(half() - 0.25) < 0.03, half());
     check('Balken liegt im Trennstreifen', bar().parentElement.id==='phase-stripe' && rect(bar()).height >= 12 && rect(bar()).width > 300, JSON.stringify(rect(bar())));
     check('Balken beschriftet', bar().getAttribute('aria-label')==='Lift 10 Grad', bar().getAttribute('aria-label'));
     show(55);
     check('Backbord, Header 10°: rot nach rechts', fill().className==='header' && rightOf(), fill().className);
     show(25);
-    check('Lift 20°: Balken doppelt so groß', Math.abs(half() - 0.8) < 0.03, half());
+    check('Lift 20°: Balken doppelt so groß', Math.abs(half() - 0.5) < 0.03, half());
     const stbd = c => { show(c); E("tack.side='stbd'; renderDist()"); };
     stbd(55);
     check('Steuerbord, Lift: grün nach rechts', fill().className==='lift' && rightOf(), fill().className);
@@ -450,6 +450,8 @@ async function runTests() {
     check('Steuerbord, Header: rot nach links', fill().className==='header' && leftOf(), fill().className);
     show(41);
     check('4°: nur Mittellinie', !bar().hidden && rect(fill()).width === 0);
+    show(15);
+    check('30°: noch nicht voll', Math.abs(half() - 0.75) < 0.03, half());
     show(0);
     check('45°: Balken bleibt voll stehen', !bar().hidden && Math.abs(half() - 1) < 0.03, half());
     show(35, 1.5);

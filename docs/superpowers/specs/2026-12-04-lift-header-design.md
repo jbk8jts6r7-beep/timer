@@ -59,3 +59,4 @@ Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° 
 
 - Nutzerwunsch 2026-12-05: Über 25° bleibt der Balken voll stehen, auch über 40°
   (ersetzt das Ausblenden).
+- Korrektur: Voller Ausschlag erst bei 40° (nicht 25°).

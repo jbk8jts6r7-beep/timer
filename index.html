@@ -337,7 +337,7 @@
     <button class="btn btn-reset" id="btn-reset">Reset<small>halten</small></button>
   </div>
   <div id="status-strip" role="status">Linie setzen, dann beim Warnsignal Start drücken</div>
-  <div id="version">05.12. 11:20</div>
+  <div id="version">05.12. 11:21</div>
 </div>
 
 <script>
@@ -772,7 +772,7 @@ const BAR_AVG_S     = 5;      // s: Kurs für den Balken mitteln
 const SETTLE_S      = 10;     // s warten nach der Wende
 const MEASURE_S     = 5;      // s Kurs mitteln = Referenz
 const SHIFT_MIN     = 5;      // °: darunter nur Mittellinie
-const SHIFT_MAX     = 25;     // °: voller Ausschlag, darüber bleibt der Balken voll
+const SHIFT_MAX     = 40;     // °: voller Ausschlag, darüber bleibt der Balken voll
 const MIN_LINE_M    = 1;      // m: kürzer = Pin und Boat am selben Ort
 const MAX_SIGMA_OK  = 8;      // m: darüber wird die Distanz grau angezeigt
 
