@@ -314,7 +314,7 @@ async function runTests() {
     for (const [W, H] of [[320,568],[375,553],[375,667],[390,664],[390,844],[430,932],[844,390]]) for (const banner of [false,true]) for (const race of [false,true]) {
       const f = document.getElementById('app'); f.style.width = W+'px'; f.style.height = H+'px';
       $('pwa-banner').classList.toggle('visible', banner); E(`setRace(${race})`);
-      for (const id of ['btn-view','btn-theme']) {
+      for (const id of race ? ['btn-view','btn-theme','btn-up','btn-down'] : ['btn-view','btn-theme']) {
         const b = $(id).getBoundingClientRect();
         const free = [.1,.5,.9].every(y => [.1,.5,.9].every(x => w.document.elementFromPoint(b.left+b.width*x, b.top+b.height*y) === $(id)));
         if (!free) covered.push(`${id} ${W}×${H}${banner?' Banner':''}${race?' Race':''}`);
@@ -353,7 +353,7 @@ async function runTests() {
     reset0(); leg(315,5,20); leg(0,3,3); leg(45,3,8);
     check('Kurz nach der Wende noch keine Referenz', ref()===null, ref());
     reset0(); turn(315,45); leg(0,3,4); leg(315,3,4);
-    check('Neue Wende verwirft die alte Referenz sofort', ref()===null, ref());
+    check('Neue Wende: alte Referenz bleibt, bis die neue fertig ist', near(ref(),45), ref());
     leg(315,5,20);
     check('… und misst neu', near(ref(),315) && side()==='stbd', ref());
     reset0(); leg(315,5,20); leg(0,3,4); leg(45,5,4); leg(0,3,4); leg(315,5,25);
@@ -399,13 +399,14 @@ async function runTests() {
     leg(100,5,3);
     check('Abfallen quer zum Wind behält die Referenz', ref()!==null);
     leg(170,5,8);
-    check('Luvtonne gerundet: Referenz gelöscht', ref()===null, ref());
+    leg(170,5,20);
+    check('Luvtonne gerundet: neue Vorwind-Referenz', near(ref(),170) && E('tack.down'), ref());
     reset0(); line(); turn(145,195,5); leg(165,5,4);
-    check('Während einer möglichen Halse: Balken aus', E('liftDegrees(165)')===null);
+    check('Während einer möglichen Halse bleibt die Referenz', ref()!==null);
     leg(195,5,20);
     check('Schlenker über "unten" behält die alte Referenz', near(ref(),195) && E('liftDegrees(195)')!==null, ref());
-    reset0(); line(); turn(145,215,5); leg(30,5,8);
-    check('Leetonne gerundet: Referenz gelöscht', ref()===null, ref());
+    reset0(); line(); turn(145,215,5); leg(30,5,28);
+    check('Leetonne gerundet: neue Kreuz-Referenz', near(ref(),30) && !E('tack.down') && side()==='port', ref()+' '+side());
     reset0(); line(); E('[gps.ptPin, gps.ptBoat] = [gps.ptBoat, gps.ptPin]'); turn(135,225);
     check('"Oben" folgt Pin und Boat', near(ref(),225) && side()==='port', ref()+' '+side());
     reset0(); leg(315,5,20); [5,3,5,5,5,5,5].forEach(v => leg(0,v,1)); leg(45,5,20);
@@ -455,16 +456,37 @@ async function runTests() {
     show(0);
     check('45°: Balken bleibt voll stehen', !bar().hidden && Math.abs(half() - 1) < 0.03, half());
     show(35, 1.5);
-    check('Unter 2 kn: ausgeblendet', bar().hidden);
+    check('Unter 2 kn: Balken bleibt', !bar().hidden);
     show(35); w.__now += 6000; E('renderDist()');
-    check('GPS veraltet: ausgeblendet', bar().hidden);
+    check('GPS veraltet: letzter Stand blass', !bar().hidden && bar().classList.contains('faded') && rect(fill()).width > 0);
     show(35); E('tack.ref=null; renderDist()');
-    check('Ohne Referenz: ausgeblendet', bar().hidden);
+    check('Ohne Referenz: nur Mittelmarke', !bar().hidden && rect(fill()).width === 0);
     show(35); $('disp-course').click();
-    check('Zeit-Einblendung: ausgeblendet', bar().hidden);
+    check('Zeit-Einblendung: Balken bleibt', !bar().hidden);
     show(35); E('setRace(false)');
     check('Start-Ansicht: ausgeblendet', bar().hidden);
+    show(35); E('tack.pending={at:Date.now(),before:0,measured:[]}; renderDist()');
+    check('Während neu gemessen wird: blass, nicht weg', !bar().hidden && bar().classList.contains('faded') && rect(fill()).width > 0);
+
+    // Umschalter Kreuz / Vorwind
+    const act = () => ['btn-up','btn-down'].filter(i => $(i).getAttribute('aria-pressed')==='true').join();
+    const noLine = () => E('gps.ptPin=null; gps.ptBoat=null');
+    show(35); E('tackReset(); renderDist()'); noLine();
+    check('Anfangs kein Knopf aktiv, nur Marke', act()==='' && !bar().hidden && rect(fill()).width === 0, act());
+    $('btn-up').click();
+    check('Kreuz getippt: Referenz = aktueller Kurs', act()==='btn-up' && near(ref(),35) && side()===null, ref()+' '+side());
+    const turnTo = c => { E(`kfReset({x:0,y:0}, 2, {vx:${2.6*Math.sin(c*Math.PI/180)}, vy:${2.6*Math.cos(c*Math.PI/180)}}, Date.now()); tack.recent=[]; renderDist()`); };
+    turnTo(55);
+    check('Ohne Linie: grauer Balken in Drehrichtung', fill().className==='unknown' && rightOf() && Math.abs(half()-0.5)<0.03, fill().className+' '+half());
+    E(`gps.ptPin=${JSON.stringify(geo(-50,0))}; gps.ptBoat=${JSON.stringify(geo(50,0))}`);
+    turnTo(35); $('btn-up').click(); turnTo(25);
+    check('Mit Linie: nach Tipp gleich farbig', side()==='port' && fill().className==='lift', side()+' '+fill().className);
+    turnTo(150); $('btn-down').click();
+    check('Vorwind getippt', act()==='btn-down' && E('tack.down') && near(ref(),150), act());
+    E('setRace(false)');
+    check('Linien-Ansicht: Umschalter weg', $('btn-up').getClientRects().length === 0);
     E('resetTimer()');
+    check('Reset schaltet die Anzeige aus', ref()===null && act()==='');
 
     // ════════════════ RACE OHNE KNOPFLEISTE ════════════════
     section('Race ohne Knopfleiste');

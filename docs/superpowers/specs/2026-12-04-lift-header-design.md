@@ -60,3 +60,10 @@ Lift, rot = Header; Länge wächst mit der Größe. Schwellen unverändert (5° 
 - Nutzerwunsch 2026-12-05: Über 25° bleibt der Balken voll stehen, auch über 40°
   (ersetzt das Ausblenden).
 - Korrektur: Voller Ausschlag erst bei 40° (nicht 25°).
+
+## Dauerhafte Anzeige und Umschalter (2026-12-05, vom Nutzer freigegeben)
+- Race-Ansicht: Streifen mit Mittelmarke immer da. Eingeschaltet geht der Balken
+  nie von selbst aus; nicht aktuell (Messung, wenig Fahrt, GPS) = blass.
+- Knöpfe "Kreuz"/"Vorwind": zeigen den Modus; Tippen setzt den aktuellen Kurs als Referenz.
+- Ohne Linie ist der Bug unbekannt: grauer Balken, bis eine Wende erkannt ist.
+- Tonne: neu messen statt löschen. Aus nur durch Reset oder langes Drücken.

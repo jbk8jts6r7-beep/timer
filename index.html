@@ -144,6 +144,19 @@
     #shift-fill.header { background: #cc0000; }
     body.night #shift-fill.lift { background: #00ee77; }
 
+    /* Kreuz / Vorwind: nur in der Race-Ansicht */
+    .btn-mode {
+      display: none; position: absolute; top: 4px; left: 58px; width: 56px; min-height: 44px; z-index: 2;
+      background: var(--bg2); border: 1.5px solid var(--border); border-radius: 8px; padding: 0;
+      font-family: inherit; font-size: 11px; font-weight: 700; text-transform: uppercase;
+      color: var(--muted); cursor: pointer; touch-action: manipulation;
+    }
+    #btn-down { left: 116px; }
+    body[data-view="race"] .btn-mode { display: block; }
+    .btn-mode[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg2); }
+    #shift-bar.faded #shift-fill { opacity: 0.35; }
+    #shift-fill.unknown { background: var(--muted); }
+
     .dots { position: absolute; bottom: 8px; right: 16px; display: flex; gap: 7px; }
     .sdot {
       width: 10px; height: 10px; border-radius: 50%;
@@ -296,6 +309,8 @@
 <div class="block" id="block-timer" onclick="App.peekTime(event)">
   <div class="corner" id="top-label">TMR</div>
   <button id="btn-view" onclick="App.toggleView()">Race</button>
+  <button class="btn-mode" id="btn-up" onclick="App.setMode(false)" aria-pressed="false">Kreuz</button>
+  <button class="btn-mode" id="btn-down" onclick="App.setMode(true)" aria-pressed="false">Vorwind</button>
   <button id="btn-theme" onclick="App.toggleTheme()">Nacht</button>
   <div class="dots" id="signal-dots" role="img" aria-label="Signale: 0 von 4"></div>
   <div class="big-num" id="disp-time" role="timer" aria-label="Zeit">5:00</div>
@@ -429,6 +444,8 @@ const dom = {
   course:     document.getElementById('disp-course'),
   btnView:    document.getElementById('btn-view'),
   shiftBar:   document.getElementById('shift-bar'),
+  btnUp:      document.getElementById('btn-up'),
+  btnDown:    document.getElementById('btn-down'),
   shiftFill:  document.getElementById('shift-fill'),
   unit:       document.getElementById('disp-unit'),
   stripe:     document.getElementById('phase-stripe'),
@@ -990,12 +1007,28 @@ function isGybe(before, after) {
   return Math.abs(a) < 90 && Math.abs(b) < 90 && a * b < 0;
 }
 
-// Tonne gerundet (Kreuz → Vorwind oder umgekehrt): alte Referenz gilt nicht mehr
-function clearAfterRounding(t) {
+// Tonne gerundet (Kreuz → Vorwind oder umgekehrt): neu messen. Die alte
+// Referenz bleibt solange stehen, die Anzeige geht nie von selbst aus.
+function checkRounding(t) {
   const up = upwindBearing();
-  if (up === null || tack.ref === null || !tack.recent.length) return;
+  if (up === null || tack.ref === null || tack.pending || !tack.recent.length) return;
   const off = Math.abs(angleDiff(barCourse(0, t), up));
-  if (tack.down ? off < 90 - ROUND_MARGIN : off > 90 + ROUND_MARGIN) tack.ref = tack.side = null;
+  if (tack.down ? off < 90 - ROUND_MARGIN : off > 90 + ROUND_MARGIN) {
+    tack.pending = { at: t, round: true, measured: [] };
+  }
+}
+
+// Von Hand: Kreuz oder Vorwind wählen, aktueller Kurs wird die Referenz.
+// Ohne Linie ist der Bug unbekannt (side = null → grauer Balken).
+function setMode(down) {
+  const est = estimateAt(Date.now());
+  if (!est || est.ageMs > STALE_MS || est.speed * MS_TO_KN < MIN_COURSE_KN) {
+    setStatus('Kein Kurs – dafür braucht es Fahrt und GPS'); return;
+  }
+  const ref = barCourse(est.course, Date.now());
+  Object.assign(tack, { ref, down, side: upwindBearing() === null ? null : windSide(ref), pending: null, samples: [] });
+  setStatus((down ? 'Vorwind' : 'Kreuz') + ': Referenz gesetzt');
+  renderDist();
 }
 
 function barCourse(fallback, now) {
@@ -1011,7 +1044,11 @@ function tackAddSample(t, course, kn) {
   const p = tack.pending;
   if (p && t > p.at + (SETTLE_S + MEASURE_S) * 1000) {
     tack.pending = null;
-    if (p.measured.length) {
+    if (p.round && p.measured.length) {
+      const ref = meanCourse(p.measured);
+      const up = upwindBearing();
+      if (up !== null) Object.assign(tack, { ref, side: windSide(ref), down: Math.abs(angleDiff(ref, up)) > 90 });
+    } else if (p.measured.length) {
       const ref = meanCourse(p.measured);
       const turn = angleDiff(ref, p.before);
       // Erst jetzt steht der neue Kurs fest: war es wirklich Wende oder Halse?
@@ -1026,7 +1063,7 @@ function tackAddSample(t, course, kn) {
   tack.recent = tack.recent.filter(s => s.t > t - BAR_AVG_S * 1000);
   if (kn >= MIN_COURSE_KN) tack.recent.push({ t, c: course });
 
-  clearAfterRounding(t);
+  checkRounding(t);
 
   // Bei Fahrt unter 1 kn ist der Kurs nur Rauschen; die Fahrt zählt trotzdem
   const slow = kn < MIN_COURSE_KN;
@@ -1040,16 +1077,14 @@ function tackAddSample(t, course, kn) {
   const found = findTurn();
   if (found) {
     tack.pending = { at: t, before: found.before, measured: [] };
-    // Halse: alte Referenz behalten, bis die neue bestätigt ist – ein
-    // Schlenker in der Welle darf sie nicht löschen. (Anzeige ruht solange.)
-    if (!found.gybe) tack.ref = tack.side = null;
+    // Die alte Referenz bleibt, bis die neue bestätigt ist (Anzeige solange blass)
     tack.samples = [];
   }
 }
 
 // Positiv = gut (Kreuz: Lift, Vorwind: Header), negativ = schlecht, null = keine Referenz
 function liftDegrees(course) {
-  if (tack.ref === null || tack.pending) return null;
+  if (tack.ref === null || tack.side === null) return null;
   const d = angleDiff(course, tack.ref);
   const lift = tack.side === 'port' ? -d : d;
   return tack.down ? -lift : lift;   // vor dem Wind hilft der Header
@@ -1156,7 +1191,9 @@ function renderView() {
   dom.distLabel.textContent = gps.race ? 'SOG' : 'DTL';
   dom.btnView.textContent   = gps.race ? 'Linie' : 'Race';   // Ziel des Knopfs
   dom.body.dataset.view     = gps.race ? 'race' : 'line';
-  if (!showCourse) dom.shiftBar.hidden = true;
+  dom.shiftBar.hidden = !gps.race;
+  dom.btnUp.setAttribute('aria-pressed', tack.ref !== null && !tack.down);
+  dom.btnDown.setAttribute('aria-pressed', tack.ref !== null && tack.down);
 }
 
 // Race-Ansicht: Kurs über Grund oben, Fahrt über Grund (Knoten) unten
@@ -1167,21 +1204,28 @@ function renderRace(est, stale) {
   dom.dist.textContent = est ? kn.toFixed(1) : '--';
   dom.unit.textContent = '';
   setDistCls(est && stale ? 'weak' : '');
-  renderShift(!dom.course.hidden && est && !stale && kn >= TACK_MIN_KN ? barCourse(est.course, Date.now()) : null);
+  renderShift(est && !stale && kn >= TACK_MIN_KN ? barCourse(est.course, Date.now()) : null);
 }
 
+// course = null: gerade nicht aktuell messbar → letzter Stand bleibt blass stehen
 function renderShift(course) {
-  const deg = course === null ? null : liftDegrees(course);
-  const n = deg === null ? null : Math.round(deg);
-  dom.shiftBar.hidden = n === null;
-  if (dom.shiftBar.hidden) return;
-  const small = Math.abs(n) < SHIFT_MIN;
-  dom.shiftFill.className = small ? '' : n > 0 ? 'lift' : 'header';
-  const right = angleDiff(course, tack.ref) > 0;   // Kurs nach rechts gedreht
-  dom.shiftFill.style.left  = right ? '50%' : 'auto';
-  dom.shiftFill.style.right = right ? 'auto' : '50%';
-  dom.shiftFill.style.width = small ? '0' : (Math.min(Math.abs(n), SHIFT_MAX) / SHIFT_MAX * 50) + '%';
-  dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher' : ((n > 0) !== tack.down ? 'Lift ' : 'Header ') + Math.abs(n) + ' Grad');
+  const off = tack.ref === null;
+  dom.shiftBar.classList.toggle('faded', !off && (course === null || !!tack.pending));
+  if (off) {
+    dom.shiftFill.className = ''; dom.shiftFill.style.width = '0';
+    dom.shiftBar.setAttribute('aria-label', 'Dreher-Anzeige aus');
+    return;
+  }
+  if (course === null || tack.pending) return;
+  const turn = Math.round(angleDiff(course, tack.ref));   // positiv = nach rechts
+  const lift = liftDegrees(course);                       // null = Bug unbekannt
+  const small = Math.abs(turn) < SHIFT_MIN;
+  dom.shiftFill.className = small ? '' : lift === null ? 'unknown' : lift > 0 ? 'lift' : 'header';
+  dom.shiftFill.style.left  = turn > 0 ? '50%' : 'auto';
+  dom.shiftFill.style.right = turn > 0 ? 'auto' : '50%';
+  dom.shiftFill.style.width = small ? '0' : (Math.min(Math.abs(turn), SHIFT_MAX) / SHIFT_MAX * 50) + '%';
+  dom.shiftBar.setAttribute('aria-label', small ? 'Kein Dreher'
+    : (lift === null ? 'Drehung ' : (lift > 0) !== tack.down ? 'Lift ' : 'Header ') + Math.abs(turn) + ' Grad');
 }
 
 function setRace(on) {
@@ -1444,7 +1488,7 @@ dom.course.addEventListener('pointerdown', () => { courseHeld = false; });
 // ═══════════════════════════════════════════════════════════
 
 const App = {
-  handleMain, pingPoint, toggleTheme, adjustTime, toggleView, peekTime,
+  handleMain, pingPoint, toggleTheme, adjustTime, toggleView, peekTime, setMode,
 };
 
 // ═══════════════════════════════════════════════════════════
