@@ -113,6 +113,10 @@
       color: var(--muted);
     }
 
+    /* iOS zeichnet unter der Statusleiste noch ein Stück weich. Auf Geräten mit
+       oberem Rand (Notch, Dynamic Island) deshalb Abstand halten, sonst 0. */
+    #block-timer { margin-top: min(env(safe-area-inset-top, 0px), 28px); }
+
     #btn-theme {
       position: absolute; top: 4px; right: 16px; min-width: 56px; min-height: 44px;
       background: var(--bg2); border: 1.5px solid var(--border);
