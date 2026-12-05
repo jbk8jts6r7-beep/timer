@@ -452,6 +452,9 @@ async function runTests() {
     check('Balken beschriftet', bar().getAttribute('aria-label')==='Lift 10 Grad', bar().getAttribute('aria-label'));
     const tick = w.getComputedStyle(bar(), '::before');
     check('Skala: Striche in 5°-Schritten', tick.backgroundImage.includes('repeating-linear-gradient') && parseFloat(tick.height) > 0 && parseFloat(tick.height) < rect(bar()).height, tick.backgroundImage);
+    const nums = [...w.document.querySelectorAll('#shift-scale span')];
+    check('Skala: Zahlen 25…5 · 5…25', nums.map(n => n.textContent).join()==='25,20,15,10,5,5,10,15,20,25', nums.map(n => n.textContent).join());
+    check('Zahlen stehen unter dem Balken, ganz im Bild', nums.every(n => { const r = rect(n); return r.top >= rect(bar()).bottom - 1 && r.left >= -1 && r.right <= w.innerWidth + 1 && r.height > 0; }));
     show(55);
     check('Backbord, Header 10°: rot nach rechts', fill().className==='header' && rightOf(), fill().className);
     show(25);

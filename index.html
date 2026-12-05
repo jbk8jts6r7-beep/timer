@@ -135,8 +135,13 @@
 
     /* Dreher-Balken im Trennstreifen: wächst von der Mitte in die Richtung,
        in die sich der Kurs gedreht hat. Grün = Lift, rot = Header. */
-    body[data-view="race"] #phase-stripe { height: 16px; position: relative; background: var(--stripe-default) !important; }
-    #shift-bar { position: absolute; inset: 0; pointer-events: none; }
+    body[data-view="race"] #phase-stripe { height: 27px; position: relative; background: transparent !important; }
+    #shift-scale { display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; }
+    body[data-view="race"] #shift-scale { display: block; }
+    #shift-scale span { position: absolute; transform: translateX(-50%); font: 9px/10px sans-serif; color: var(--status-color); }
+    #shift-scale span:first-child { transform: none; }
+    #shift-scale span:last-child  { transform: translateX(-100%); }
+    #shift-bar { position: absolute; left: 0; right: 0; top: 0; height: 16px; background: var(--stripe-default); pointer-events: none; }
     #shift-bar[hidden] { display: none; }
     #shift-bar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--text); }
     #shift-fill { position: absolute; top: 0; bottom: 0; width: 0; }
@@ -324,6 +329,7 @@
 
 <div id="phase-stripe">
   <div id="shift-bar" role="img" hidden><i id="shift-fill"></i></div>
+  <div id="shift-scale" aria-hidden="true"><span style="left:0%">25</span><span style="left:10%">20</span><span style="left:20%">15</span><span style="left:30%">10</span><span style="left:40%">5</span><span style="left:60%">5</span><span style="left:70%">10</span><span style="left:80%">15</span><span style="left:90%">20</span><span style="left:100%">25</span></div>
 </div>
 
 <!-- BLOCK 2: DISTANCE -->
